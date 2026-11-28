@@ -37,8 +37,13 @@
 
 ## Screenshots
 
-### Home & Library Hub
-![AtmosPlay Home & Library Hub](screenshots/01-home-library.jpg)
+| Recent Videos Hub | Folders | Music Library | Playlists |
+|---|---|---|---|
+| ![Recent Videos Hub](screenshots/01-recent-videos.jpg) | ![Folders](screenshots/02-folders.jpg) | ![Music Library](screenshots/03-music-library.jpg) | ![Playlists](screenshots/04-playlists.jpg) |
+
+| Settings (Appearance & Playback) | Settings (Audio & Dolby Atmos) | Dolby Atmos 7.1 Speaker Setup | Dolby Atmos Studio |
+|---|---|---|---|
+| ![Player Settings Appearance & Playback](screenshots/05-settings-playback.jpg) | ![Player Settings Audio & Dolby Atmos](screenshots/06-settings-audio.jpg) | ![Dolby Atmos 7.1 Speaker Setup](screenshots/07-speaker-setup-71.jpg) | ![Dolby Atmos Studio](screenshots/08-dolby-atmos-studio.jpg) |
 
 ---
 
