@@ -1,4 +1,5 @@
 build/
 *.apk
+!AtmosPlay-v2.4.apk
 *.idsig
 .DS_Store
