@@ -9,6 +9,13 @@
 
 ---
 
+## Download APK
+
+- **Latest Release:** [Releases Page](https://github.com/skt019/atmosplayer/releases/latest)
+- **Direct APK Download:** [AtmosPlay-v2.4.apk](https://github.com/skt019/atmosplayer/releases/latest/download/AtmosPlay-v2.4.apk)
+
+---
+
 ## Features
 
 - **Media Library Hub (`MainActivity`):**
