@@ -1,0 +1,737 @@
+package com.buddyapps.atmosplayer;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Full settings screen for Video Player, Music/Audio Player, Dolby Atmos,
+ * Gestures, and App Theme customization.
+ */
+public class SettingsActivity extends Activity {
+    private static final int REQ_DELETE_MEDIA = 3101;
+
+    private SettingsStore settings;
+    private DolbyAudioEngine atmosEngine;
+    private LinearLayout rootLayout;
+    private LinearLayout contentList;
+    private final List<VideoItem> pendingDeleteItems = new ArrayList<>();
+    private Runnable pendingDeleteUiRefresh = null;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        settings = new SettingsStore(this);
+        atmosEngine = new DolbyAudioEngine(this);
+        buildUi();
+    }
+
+    private void buildUi() {
+        UiHelper.applyTheme(this);
+
+        rootLayout = new LinearLayout(this);
+        rootLayout.setOrientation(LinearLayout.VERTICAL);
+        rootLayout.setBackgroundColor(UiHelper.BG_DARK);
+
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setBackgroundColor(UiHelper.BG_NAV);
+        topBar.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 36),
+                UiHelper.dp(this, 16), UiHelper.dp(this, 12));
+
+        TextView backBtn = new TextView(this);
+        backBtn.setText("←");
+        backBtn.setTextSize(22);
+        backBtn.setTextColor(UiHelper.TEXT_PRIMARY);
+        backBtn.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 4),
+                UiHelper.dp(this, 12), UiHelper.dp(this, 4));
+        backBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { finish(); }
+        });
+        topBar.addView(backBtn);
+
+        TextView titleTv = new TextView(this);
+        titleTv.setText("⚙ Player Settings");
+        titleTv.setTextSize(19);
+        titleTv.setTypeface(null, Typeface.BOLD);
+        titleTv.setTextColor(UiHelper.TEXT_PRIMARY);
+        topBar.addView(titleTv);
+
+        rootLayout.addView(topBar);
+        rootLayout.addView(UiHelper.makeDivider(this));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        contentList = new LinearLayout(this);
+        contentList.setOrientation(LinearLayout.VERTICAL);
+        int pad = UiHelper.dp(this, 14);
+        contentList.setPadding(pad, pad, pad, UiHelper.dp(this, 28));
+        scroll.addView(contentList);
+        rootLayout.addView(scroll);
+
+        UiHelper.applySystemBarInsets(rootLayout, topBar, contentList);
+        populateSettings();
+        setContentView(rootLayout);
+    }
+
+    private void populateSettings() {
+        contentList.removeAllViews();
+
+        // 1. Appearance & Theme
+        addSectionHeader("Appearance & Theme");
+        addChoiceRow("App Theme", settings.getTheme(), SettingsStore.THEMES, new ChoiceCb() {
+            @Override public void onPicked(int idx, String val) {
+                settings.setTheme(val);
+                buildUi();
+            }
+        });
+        addSwitchRow("Show Clock & Battery in Player",
+                "Display time and battery inside fullscreen player",
+                settings.isShowClockBattery(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) { settings.setShowClockBattery(on); }
+                });
+
+        // 2. Video Playback
+        addSectionHeader("Video Playback");
+        addChoiceRow("Auto-Rotation Mode", settings.getRotateMode(), SettingsStore.ROTATE_MODES, new ChoiceCb() {
+            @Override public void onPicked(int idx, String val) { settings.setRotateMode(val); }
+        });
+        final String[] aspectLabels = {"Auto Fit", "Fill", "16:9", "4:3"};
+        addChoiceRow("Default Aspect Ratio", aspectLabels[settings.getDefaultAspect()], aspectLabels, new ChoiceCb() {
+            @Override public void onPicked(int idx, String val) { settings.setDefaultAspect(idx); }
+        });
+        final String[] speedLabels = {"0.75x", "1.0x", "1.25x", "1.5x", "2.0x"};
+        final float[] speedVals = {0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
+        addChoiceRow("Default Playback Speed", settings.getDefaultSpeed() + "x", speedLabels, new ChoiceCb() {
+            @Override public void onPicked(int idx, String val) { settings.setDefaultSpeed(speedVals[idx]); }
+        });
+        addSwitchRow("Resume Playback",
+                "Remember last played timestamp for videos",
+                settings.isResumeEnabled(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) { settings.setResumeEnabled(on); }
+                });
+        addSwitchRow("Auto-Play Next Video / Song",
+                "Continue automatically to next item in folder or playlist",
+                settings.isAutoPlayNext(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) { settings.setAutoPlayNext(on); }
+                });
+
+        // 3. Audio, Music & Dolby Atmos
+        addSectionHeader("Audio, Music & Dolby Atmos");
+        addSwitchRow("Dolby Atmos 7.1 Surround",
+                "Enable 7.1 channel wide cinema virtual surround soundstage",
+                atmosEngine.isAtmos71Enabled(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) {
+                        atmosEngine.setAtmos71Enabled(on);
+                    }
+                });
+        addActionRow("Dolby Atmos 7.1 Speaker Setup",
+                atmosEngine.getSpeakerSummary() + " • Configure FL/FR/C/LFE/SL/SR/RL/RR",
+                new Runnable() {
+                    @Override public void run() {
+                        DolbyDialogHelper.showSpeakerSetupDialog(
+                                SettingsActivity.this, atmosEngine, new Runnable() {
+                                    @Override public void run() { populateSettings(); }
+                                });
+                    }
+                });
+        addActionRow("Dolby Atmos Studio",
+                atmosEngine.getSystemSpatialStatus() + " • EQ, Bass, Night Mode, 3D Reverb",
+                new Runnable() {
+                    @Override public void run() {
+                        DolbyDialogHelper.showDialog(SettingsActivity.this, atmosEngine, 0, new Runnable() {
+                            @Override public void run() { populateSettings(); }
+                        });
+                    }
+                });
+        addChoiceRow("Preferred Audio Track Language", settings.getPreferredAudioLang(),
+                SettingsStore.AUDIO_LANGS, new ChoiceCb() {
+                    @Override public void onPicked(int idx, String val) { settings.setPreferredAudioLang(val); }
+                });
+        addSwitchRow("Background Music Playback",
+                "Keep audio/music playing when minimizing player",
+                settings.isBackgroundAudio(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) {
+                        settings.setBackgroundAudio(on);
+                        if (on && settings.isZeroBackgroundBattery()) {
+                            settings.setZeroBackgroundBattery(false);
+                            Toast.makeText(SettingsActivity.this,
+                                    "Zero Background Battery Saver turned off for background audio",
+                                    Toast.LENGTH_SHORT).show();
+                            populateSettings();
+                        }
+                    }
+                });
+        addChoiceRow("Repeat Mode", settings.getRepeatMode(), SettingsStore.REPEAT_MODES, new ChoiceCb() {
+            @Override public void onPicked(int idx, String val) { settings.setRepeatMode(val); }
+        });
+        addSwitchRow("Shuffle Queue",
+                "Play music and playlists in shuffled order",
+                settings.isShuffle(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) { settings.setShuffle(on); }
+                });
+
+        // 4. Gestures & Player Controls
+        addSectionHeader("Gestures & Controls");
+        addSwitchRow("Swipe Brightness & Volume",
+                "Swipe left side for brightness, right side for volume",
+                settings.isSwipeGestures(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) { settings.setSwipeGestures(on); }
+                });
+        addSwitchRow("Double-Tap to Seek",
+                "Double-tap left/right to skip backward or forward",
+                settings.isDoubleTapSeek(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) { settings.setDoubleTapSeek(on); }
+                });
+        final String[] stepLabels = {"5 seconds", "10 seconds", "15 seconds", "30 seconds"};
+        final int[] stepVals = {5, 10, 15, 30};
+        addChoiceRow("Seek / Skip Step", settings.getSeekStepSec() + " seconds", stepLabels, new ChoiceCb() {
+            @Override public void onPicked(int idx, String val) { settings.setSeekStepSec(stepVals[idx]); }
+        });
+        final String[] hideLabels = {"2 seconds", "4 seconds", "6 seconds"};
+        final int[] hideVals = {2, 4, 6};
+        addChoiceRow("Controls Auto-Hide Delay", settings.getControlsHideSec() + " seconds", hideLabels, new ChoiceCb() {
+            @Override public void onPicked(int idx, String val) { settings.setControlsHideSec(hideVals[idx]); }
+        });
+
+        // 5. Library, Storage & Battery Saver
+        addSectionHeader("Library, Storage & Battery");
+        addSwitchRow("Zero Background Battery Saver",
+                "Stop playback, timers & audio DSP completely in background (0% idle drain)",
+                settings.isZeroBackgroundBattery(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) {
+                        settings.setZeroBackgroundBattery(on);
+                        if (on) populateSettings();
+                    }
+                });
+        addSwitchRow("Show Short Clips (< 5 sec)",
+                "Include very short status/ringtone clips in library",
+                settings.isShowShortClips(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) { settings.setShowShortClips(on); }
+                });
+        addSwitchRow("Allow Delete Video & Music",
+                "Show Delete option in video and music menus",
+                settings.isAllowMediaDelete(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) { settings.setAllowMediaDelete(on); }
+                });
+        addActionRow("Delete Videos or Music",
+                "Select and delete video or audio/music files from device",
+                new Runnable() {
+                    @Override public void run() {
+                        if (!settings.isAllowMediaDelete()) {
+                            Toast.makeText(SettingsActivity.this,
+                                    "Enable 'Allow Delete Video & Music' first", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        showDeleteMediaManager();
+                    }
+                });
+        addActionRow("Rescan Phone Folders",
+                "Refresh newly downloaded videos and music files",
+                new Runnable() {
+                    @Override public void run() {
+                        Toast.makeText(SettingsActivity.this, "Scanning storage…", Toast.LENGTH_SHORT).show();
+                        MediaRepository.scanCommonFolders(SettingsActivity.this, new Runnable() {
+                            @Override public void run() {
+                                MediaRepository.markLibraryDirty();
+                                runOnUiThread(new Runnable() {
+                                    @Override public void run() {
+                                        Toast.makeText(SettingsActivity.this, "Media library refreshed", Toast.LENGTH_SHORT).show();
+                                    }
+                                });
+                            }
+                        });
+                    }
+                });
+        addActionRow("Clear Resume History",
+                "Reset saved playback timestamps for all videos",
+                new Runnable() {
+                    @Override public void run() {
+                        settings.clearSavedPositions();
+                        Toast.makeText(SettingsActivity.this, "Resume history cleared", Toast.LENGTH_SHORT).show();
+                    }
+                });
+
+        // Compact small-text Developer & Contact Us footer
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        footer.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fLp.topMargin = UiHelper.dp(this, 20);
+        fLp.bottomMargin = UiHelper.dp(this, 8);
+        footer.setLayoutParams(fLp);
+
+        TextView devTv = new TextView(this);
+        devTv.setText("AtmosPlay v2.4  •  Developer: Santosh Thakur");
+        devTv.setTextSize(10);
+        devTv.setTextColor(UiHelper.TEXT_SECONDARY);
+        devTv.setGravity(Gravity.CENTER);
+        footer.addView(devTv);
+
+        TextView contactTv = new TextView(this);
+        contactTv.setText("Contact Us: skt019@gmail.com");
+        contactTv.setTextSize(10);
+        contactTv.setTextColor(UiHelper.ACCENT);
+        contactTv.setGravity(Gravity.CENTER);
+        contactTv.setPadding(0, UiHelper.dp(this, 2), 0, UiHelper.dp(this, 4));
+        contactTv.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openContactEmail(); }
+        });
+        footer.addView(contactTv);
+        contentList.addView(footer);
+    }
+
+    private void openContactEmail() {
+        try {
+            Intent email = new Intent(Intent.ACTION_SENDTO);
+            email.setData(Uri.parse("mailto:skt019@gmail.com"));
+            email.putExtra(Intent.EXTRA_SUBJECT, "AtmosPlay Feedback");
+            startActivity(email);
+        } catch (Throwable t) {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("Contact Email", "skt019@gmail.com"));
+            }
+            Toast.makeText(this, "Contact: skt019@gmail.com (copied)", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showDeleteMediaManager() {
+        Toast.makeText(this, "Loading videos & music…", Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final MediaRepository.LibraryData lib =
+                        MediaRepository.loadLibrary(SettingsActivity.this, true);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        showDeleteMediaDialog(lib);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void showDeleteMediaDialog(final MediaRepository.LibraryData lib) {
+        final int[] filterMode = {0}; // 0=All, 1=Videos, 2=Music
+        final Set<String> selectedUris = new HashSet<>();
+        final AlertDialog[] dlgHolder = new AlertDialog[1];
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(UiHelper.borderedRectPx(
+                this, UiHelper.BG_CARD, UiHelper.ACCENT_DIM, 1, 14));
+        int pad = UiHelper.dp(this, 14);
+        box.setPadding(pad, pad, pad, pad);
+
+        TextView title = new TextView(this);
+        title.setText("Delete Videos or Music");
+        title.setTextColor(UiHelper.TEXT_PRIMARY);
+        title.setTextSize(16);
+        title.setTypeface(null, Typeface.BOLD);
+        box.addView(title);
+
+        final TextView countTv = new TextView(this);
+        countTv.setText("0 selected");
+        countTv.setTextColor(UiHelper.ACCENT);
+        countTv.setTextSize(11);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cLp.bottomMargin = UiHelper.dp(this, 8);
+        countTv.setLayoutParams(cLp);
+        box.addView(countTv);
+
+        LinearLayout filterRow = new LinearLayout(this);
+        filterRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] filterNames = {"All", "Videos", "Music"};
+        final TextView[] filterPills = new TextView[3];
+        final LinearLayout itemsBox = new LinearLayout(this);
+        itemsBox.setOrientation(LinearLayout.VERTICAL);
+
+        final Runnable refreshList = new Runnable() {
+            @Override
+            public void run() {
+                itemsBox.removeAllViews();
+                List<VideoItem> list = new ArrayList<>();
+                if (filterMode[0] == 0 || filterMode[0] == 1) list.addAll(lib.recentVideos);
+                if (filterMode[0] == 0 || filterMode[0] == 2) list.addAll(lib.recentMusic);
+
+                if (list.isEmpty()) {
+                    TextView empty = new TextView(SettingsActivity.this);
+                    empty.setText("No files found in this category.");
+                    empty.setTextColor(UiHelper.TEXT_SECONDARY);
+                    empty.setTextSize(13);
+                    empty.setPadding(0, UiHelper.dp(SettingsActivity.this, 20), 0, UiHelper.dp(SettingsActivity.this, 20));
+                    empty.setGravity(Gravity.CENTER);
+                    itemsBox.addView(empty);
+                } else {
+                    for (final VideoItem item : list) {
+                        LinearLayout row = new LinearLayout(SettingsActivity.this);
+                        row.setOrientation(LinearLayout.HORIZONTAL);
+                        row.setGravity(Gravity.CENTER_VERTICAL);
+                        row.setBackground(UiHelper.borderedRectPx(
+                                SettingsActivity.this, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 8));
+                        int rp = UiHelper.dp(SettingsActivity.this, 8);
+                        row.setPadding(rp, rp, rp, rp);
+                        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        rLp.bottomMargin = UiHelper.dp(SettingsActivity.this, 5);
+                        row.setLayoutParams(rLp);
+
+                        final CheckBox cb = new CheckBox(SettingsActivity.this);
+                        cb.setChecked(selectedUris.contains(item.uriString));
+                        cb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                            @Override
+                            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                                if (isChecked) selectedUris.add(item.uriString);
+                                else selectedUris.remove(item.uriString);
+                                countTv.setText(selectedUris.size() + " selected");
+                            }
+                        });
+                        row.addView(cb);
+
+                        LinearLayout info = new LinearLayout(SettingsActivity.this);
+                        info.setOrientation(LinearLayout.VERTICAL);
+                        info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                        TextView nameTv = new TextView(SettingsActivity.this);
+                        nameTv.setText(item.title);
+                        nameTv.setTextColor(UiHelper.TEXT_PRIMARY);
+                        nameTv.setTextSize(13);
+                        nameTv.setSingleLine(true);
+                        info.addView(nameTv);
+
+                        TextView metaTv = new TextView(SettingsActivity.this);
+                        metaTv.setText((item.isAudio ? "MUSIC" : "VIDEO")
+                                + " • " + VideoItem.formatDuration(item.durationMs)
+                                + " • " + VideoItem.formatSize(item.sizeBytes));
+                        metaTv.setTextColor(UiHelper.TEXT_SECONDARY);
+                        metaTv.setTextSize(10);
+                        info.addView(metaTv);
+                        row.addView(info);
+
+                        row.setOnClickListener(new View.OnClickListener() {
+                            @Override public void onClick(View v) { cb.toggle(); }
+                        });
+                        itemsBox.addView(row);
+                    }
+                }
+                countTv.setText(selectedUris.size() + " selected");
+            }
+        };
+
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            TextView pill = UiHelper.makePill(this, filterNames[i], i == 0);
+            pill.setTextSize(11);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = UiHelper.dp(this, 6);
+            pill.setLayoutParams(lp);
+            filterPills[i] = pill;
+            pill.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    filterMode[0] = idx;
+                    for (int j = 0; j < 3; j++) {
+                        boolean sel = j == idx;
+                        filterPills[j].setTextColor(sel
+                                ? (UiHelper.isLightTheme(SettingsActivity.this) ? 0xFFFFFFFF : UiHelper.BG_DARK)
+                                : UiHelper.TEXT_SECONDARY);
+                        filterPills[j].setBackground(sel
+                                ? UiHelper.roundRectPx(SettingsActivity.this, UiHelper.ACCENT, 18)
+                                : UiHelper.borderedRectPx(SettingsActivity.this, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 18));
+                    }
+                    refreshList.run();
+                }
+            });
+            filterRow.addView(pill);
+        }
+        box.addView(filterRow);
+
+        ScrollView listScroll = new ScrollView(this);
+        LinearLayout.LayoutParams lsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 310));
+        lsLp.topMargin = UiHelper.dp(this, 8);
+        listScroll.setLayoutParams(lsLp);
+        listScroll.addView(itemsBox);
+        box.addView(listScroll);
+
+        refreshList.run();
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        brLp.topMargin = UiHelper.dp(this, 10);
+        btnRow.setLayoutParams(brLp);
+
+        Button cancelBtn = new Button(this);
+        cancelBtn.setText("Close");
+        cancelBtn.setAllCaps(false);
+        cancelBtn.setTextSize(12);
+        cancelBtn.setTextColor(UiHelper.TEXT_PRIMARY);
+        cancelBtn.setBackground(UiHelper.borderedRectPx(
+                this, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 10));
+        cancelBtn.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 40), 1f));
+        cancelBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (dlgHolder[0] != null) dlgHolder[0].dismiss(); }
+        });
+        btnRow.addView(cancelBtn);
+
+        Button delBtn = new Button(this);
+        delBtn.setText("Delete Selected");
+        delBtn.setAllCaps(false);
+        delBtn.setTextSize(12);
+        delBtn.setTextColor(0xFFFFFFFF);
+        delBtn.setBackground(UiHelper.roundRectPx(this, 0xFFDC2626, 10));
+        LinearLayout.LayoutParams dbLp = new LinearLayout.LayoutParams(0, UiHelper.dp(this, 40), 1.4f);
+        dbLp.leftMargin = UiHelper.dp(this, 8);
+        delBtn.setLayoutParams(dbLp);
+        delBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (selectedUris.isEmpty()) {
+                    Toast.makeText(SettingsActivity.this, "Select at least one file", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                final List<VideoItem> targets = new ArrayList<>();
+                for (String u : selectedUris) {
+                    VideoItem vi = lib.byUri.get(u);
+                    if (vi != null) targets.add(vi);
+                }
+                if (targets.isEmpty()) return;
+
+                new AlertDialog.Builder(SettingsActivity.this)
+                        .setTitle("Confirm Delete")
+                        .setMessage("Delete " + targets.size() + " selected file(s) from device?")
+                        .setPositiveButton("Delete", new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dialog, int which) {
+                                pendingDeleteItems.clear();
+                                pendingDeleteItems.addAll(targets);
+                                pendingDeleteUiRefresh = new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        for (VideoItem gone : targets) {
+                                            lib.recentVideos.remove(gone);
+                                            lib.recentMusic.remove(gone);
+                                            lib.byUri.remove(gone.uriString);
+                                            selectedUris.remove(gone.uriString);
+                                        }
+                                        refreshList.run();
+                                    }
+                                };
+                                MediaRepository.requestDeleteMedia(
+                                        SettingsActivity.this, targets, REQ_DELETE_MEDIA,
+                                        new MediaRepository.DeleteCallback() {
+                                            @Override
+                                            public void onComplete(int deletedCount) {
+                                                Toast.makeText(SettingsActivity.this,
+                                                        deletedCount > 0 ? "Deleted " + deletedCount + " file(s)" : "Could not delete file(s)",
+                                                        Toast.LENGTH_SHORT).show();
+                                                if (deletedCount > 0 && pendingDeleteUiRefresh != null) {
+                                                    pendingDeleteUiRefresh.run();
+                                                }
+                                                pendingDeleteItems.clear();
+                                            }
+                                        });
+                            }
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show();
+            }
+        });
+        btnRow.addView(delBtn);
+        box.addView(btnRow);
+
+        AlertDialog dlg = new AlertDialog.Builder(this).setView(box).create();
+        dlgHolder[0] = dlg;
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_DELETE_MEDIA) {
+            if (resultCode == RESULT_OK) {
+                MediaRepository.purgeItemsFromPlaylists(this, pendingDeleteItems);
+                int cnt = pendingDeleteItems.size();
+                if (pendingDeleteUiRefresh != null) pendingDeleteUiRefresh.run();
+                Toast.makeText(this, "Deleted " + Math.max(1, cnt) + " file(s)", Toast.LENGTH_SHORT).show();
+            }
+            pendingDeleteItems.clear();
+        }
+    }
+
+    private void addSectionHeader(String title) {
+        TextView tv = new TextView(this);
+        tv.setText(title.toUpperCase());
+        tv.setTextSize(11);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setTextColor(UiHelper.ACCENT);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = UiHelper.dp(this, 16);
+        lp.bottomMargin = UiHelper.dp(this, 6);
+        tv.setLayoutParams(lp);
+        contentList.addView(tv);
+    }
+
+    private LinearLayout makeRowCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackground(UiHelper.borderedRectPx(
+                this, UiHelper.BG_CARD, UiHelper.BORDER_SUBTLE, 1, 12));
+        int pad = UiHelper.dp(this, 14);
+        card.setPadding(pad, pad, pad, pad);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = UiHelper.dp(this, 6);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private interface SwitchCb { void onToggle(boolean on); }
+    private interface ChoiceCb { void onPicked(int idx, String val); }
+
+    private void addSwitchRow(String title, String sub, boolean checked, final SwitchCb cb) {
+        LinearLayout card = makeRowCard();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tTv = new TextView(this);
+        tTv.setText(title);
+        tTv.setTextColor(UiHelper.TEXT_PRIMARY);
+        tTv.setTextSize(14);
+        tTv.setTypeface(null, Typeface.BOLD);
+        col.addView(tTv);
+
+        TextView sTv = new TextView(this);
+        sTv.setText(sub);
+        sTv.setTextColor(UiHelper.TEXT_SECONDARY);
+        sTv.setTextSize(12);
+        col.addView(sTv);
+        card.addView(col);
+
+        final Switch sw = new Switch(this);
+        sw.setChecked(checked);
+        sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                cb.onToggle(isChecked);
+            }
+        });
+        card.addView(sw);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sw.toggle(); }
+        });
+        contentList.addView(card);
+    }
+
+    private void addChoiceRow(final String title, String currentVal, final String[] options, final ChoiceCb cb) {
+        LinearLayout card = makeRowCard();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tTv = new TextView(this);
+        tTv.setText(title);
+        tTv.setTextColor(UiHelper.TEXT_PRIMARY);
+        tTv.setTextSize(14);
+        tTv.setTypeface(null, Typeface.BOLD);
+        col.addView(tTv);
+
+        final TextView vTv = new TextView(this);
+        vTv.setText(currentVal);
+        vTv.setTextColor(UiHelper.ACCENT);
+        vTv.setTextSize(12);
+        col.addView(vTv);
+        card.addView(col);
+
+        TextView arrow = new TextView(this);
+        arrow.setText("›");
+        arrow.setTextColor(UiHelper.TEXT_SECONDARY);
+        arrow.setTextSize(20);
+        card.addView(arrow);
+
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                new AlertDialog.Builder(SettingsActivity.this)
+                        .setTitle(title)
+                        .setItems(options, new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dialog, int which) {
+                                vTv.setText(options[which]);
+                                cb.onPicked(which, options[which]);
+                            }
+                        })
+                        .show();
+            }
+        });
+        contentList.addView(card);
+    }
+
+    private void addActionRow(String title, String sub, final Runnable action) {
+        LinearLayout card = makeRowCard();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tTv = new TextView(this);
+        tTv.setText(title);
+        tTv.setTextColor(UiHelper.TEXT_PRIMARY);
+        tTv.setTextSize(14);
+        tTv.setTypeface(null, Typeface.BOLD);
+        col.addView(tTv);
+
+        TextView sTv = new TextView(this);
+        sTv.setText(sub);
+        sTv.setTextColor(UiHelper.TEXT_SECONDARY);
+        sTv.setTextSize(12);
+        col.addView(sTv);
+        card.addView(col);
+
+        TextView arrow = new TextView(this);
+        arrow.setText("›");
+        arrow.setTextColor(UiHelper.ACCENT);
+        arrow.setTextSize(20);
+        card.addView(arrow);
+
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { action.run(); }
+        });
+        contentList.addView(card);
+    }
+}

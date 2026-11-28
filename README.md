@@ -1,0 +1,64 @@
+# AtmosPlay
+
+**AtmosPlay** is a lightweight, plain-Java Android video & music player featuring an integrated **Dolby Atmos 7.1** virtual surround audio engine, **7.1 Speaker Setup**, folder & playlist management, in-app media deletion, customizable themes, and **Zero Background Battery Saver**.
+
+- **Package:** `com.buddyapps.atmosplayer`
+- **Current Version:** `v2.4` (`versionCode 8`)
+- **Min SDK:** Android 8.0 (API 26) | **Target SDK:** API 36
+- **Developer:** Santosh Thakur (`skt019@gmail.com`)
+
+---
+
+## Features
+
+- **Media Library Hub (`MainActivity`):**
+  - Tabs for **Recent** (All, Downloads, 7 Days, Today), **Folders**, **Music**, **Playlists** (smart + custom playlists), and **All Videos**.
+  - Live search across videos, music, and folders, plus sorting by date, name, size, and duration.
+  - Scoped-storage safe **Delete from Device** in item menus and bulk **Delete Videos or Music** manager in Settings.
+- **Full-Featured Player (`PlayerActivity`):**
+  - Hardware-accelerated video playback and dedicated music artwork player card.
+  - Gesture controls for brightness & volume swipes, double-tap seek, playback speed (`0.75x`–`2.0x`), aspect ratio (`Auto Fit`, `Fill`, `16:9`, `4:3`), orientation modes, audio track selection, and resume playback.
+- **Dolby Atmos 7.1 Studio (`DolbyAudioEngine` & `DolbyDialogHelper`):**
+  - Profiles: `Dynamic`, `Movie`, `Music`, `Voice`, `Custom`.
+  - **Dolby Atmos 7.1 Surround** + **7.1 Speaker Setup** with interactive soundstage diagram and per-channel level controls (`FL`, `FR`, `C`, `LFE`, `SL`, `SR`, `RL`, `RR`) and speaker presets (`Cinema 7.1`, `Home Theater`, `Headphones 3D`, `Phone Stereo`, `Custom`).
+  - Night Mode (Volume Leveler), Spatial Surround, Deep Bass Boost, Dialogue Clarity, Volume Boost (`100%`–`150%`), 3D Room Acoustics (Reverb), and 5-Band Equalizer.
+- **Themes & Battery Saving (`SettingsActivity` & `SettingsStore`):**
+  - 5 built-in themes: `Midnight Dark`, `AMOLED Black`, `Ocean Blue`, `Royal Purple`, `Light Clean`.
+  - **Zero Background Battery Saver** (enabled by default): pauses playback, stops progress/clock timers, clears keep-screen-on flags, pauses thumbnail worker threads, and releases audio DSP effects whenever the app goes to the background.
+
+---
+
+## Screenshots
+
+### Home & Library Hub
+![AtmosPlay Home & Library Hub](screenshots/01-home-library.jpg)
+
+---
+
+## Version Timeline
+
+| Version | Highlights |
+|---|---|
+| **v2.0** | Initial Library Hub (`Recent`, `Folders`, `Music`, `Playlists`, `All`), fullscreen player with gesture controls, resume playback, themes, and Dolby Atmos Studio (`Virtualizer`, `Equalizer`, `BassBoost`, `LoudnessEnhancer`, `PresetReverb`). |
+| **v2.2** | Added developer & contact information (`Santosh Thakur`, `skt019@gmail.com`) and library/player polish. |
+| **v2.3** | Added **Dolby Atmos 7.1 Surround** mode (`versionCode 5`) for wide 7.1 cinema soundstage virtualization. |
+| **v2.4** | Added **Video & Music Delete** (Settings bulk manager + item menu delete via `MediaStore.createDeleteRequest`), **Dolby Atmos 7.1 Speaker Setup** (presets + 8-channel `FL/FR/C/LFE/SL/SR/RL/RR` levels & L/R balance), **Zero Background Battery Saver**, and compact small-text Developer/Contact info directly under `Rescan Videos & Music` in the 3-dot menu (`versionCode 6`–`8`). |
+
+---
+
+## Project Structure
+
+- `AndroidManifest.xml` — App manifest and media/storage/audio permissions
+- `app.properties` — App version (`versionCode=8`, `versionName=2.4`, `minSdk=26`)
+- `java/com/buddyapps/atmosplayer/`
+  - `MainActivity.java` — Library tabs, search, menus, playlists, and media deletion
+  - `PlayerActivity.java` — Video/music playback, gestures, overlays, and battery-aware lifecycle
+  - `DolbyAudioEngine.java` — Spatializer, 7.1 speaker setup, EQ, bass, loudness, and reverb engine
+  - `DolbyDialogHelper.java` — Dolby Atmos Studio & 7.1 Speaker Setup UI panels
+  - `SettingsActivity.java` — Preferences, 7.1 speaker setup, delete manager, battery saver, and footer
+  - `SettingsStore.java` — SharedPreferences persistence
+  - `MediaRepository.java` — MediaStore scanner, library loader, and Scoped Storage delete helper
+  - `PlaylistStore.java` — JSON playlist persistence
+  - `ThumbnailLoader.java` — LRU-cached async thumbnail/artwork loader
+  - `UiHelper.java` — Dynamic theming and layout helpers
+  - `FolderItem.java`, `VideoItem.java` — Media & folder data models

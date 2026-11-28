@@ -1,0 +1,136 @@
+package com.buddyapps.atmosplayer;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * Central settings store for video, audio, Dolby Atmos, gesture, and theme preferences.
+ */
+public class SettingsStore {
+    private static final String PREFS = "atmos_settings_prefs";
+    private static final String POS_PREFS = "atmos_resume_positions";
+
+    public static final String THEME_MIDNIGHT = "Midnight Dark";
+    public static final String THEME_AMOLED = "AMOLED Black";
+    public static final String THEME_OCEAN = "Ocean Blue";
+    public static final String THEME_PURPLE = "Royal Purple";
+    public static final String THEME_LIGHT = "Light Clean";
+    public static final String[] THEMES = {
+            THEME_MIDNIGHT, THEME_AMOLED, THEME_OCEAN, THEME_PURPLE, THEME_LIGHT
+    };
+
+    public static final String ROTATE_AUTO_SENSOR = "Auto (Sensor)";
+    public static final String ROTATE_MATCH_VIDEO = "Match Video";
+    public static final String ROTATE_LANDSCAPE = "Landscape Lock";
+    public static final String ROTATE_PORTRAIT = "Portrait Lock";
+    public static final String[] ROTATE_MODES = {
+            ROTATE_AUTO_SENSOR, ROTATE_MATCH_VIDEO, ROTATE_LANDSCAPE, ROTATE_PORTRAIT
+    };
+
+    public static final String REPEAT_OFF = "Off";
+    public static final String REPEAT_ALL = "Repeat All";
+    public static final String REPEAT_ONE = "Repeat One";
+    public static final String[] REPEAT_MODES = {REPEAT_OFF, REPEAT_ALL, REPEAT_ONE};
+
+    public static final String AUDIO_LANG_AUTO = "Auto";
+    public static final String AUDIO_LANG_HINDI = "Hindi (hi)";
+    public static final String AUDIO_LANG_ENGLISH = "English (en)";
+    public static final String[] AUDIO_LANGS = {AUDIO_LANG_AUTO, AUDIO_LANG_HINDI, AUDIO_LANG_ENGLISH};
+
+    private final SharedPreferences prefs;
+    private final SharedPreferences posPrefs;
+
+    public SettingsStore(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        this.prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.posPrefs = app.getSharedPreferences(POS_PREFS, Context.MODE_PRIVATE);
+    }
+
+    public String getTheme() { return prefs.getString("theme", THEME_MIDNIGHT); }
+    public void setTheme(String t) { prefs.edit().putString("theme", t).apply(); }
+
+    public String getRotateMode() { return prefs.getString("rotate_mode", ROTATE_AUTO_SENSOR); }
+    public void setRotateMode(String m) { prefs.edit().putString("rotate_mode", m).apply(); }
+
+    public boolean isResumeEnabled() { return prefs.getBoolean("resume_playback", true); }
+    public void setResumeEnabled(boolean b) { prefs.edit().putBoolean("resume_playback", b).apply(); }
+
+    public boolean isAutoPlayNext() { return prefs.getBoolean("autoplay_next", true); }
+    public void setAutoPlayNext(boolean b) { prefs.edit().putBoolean("autoplay_next", b).apply(); }
+
+    public boolean isBackgroundAudio() { return prefs.getBoolean("background_audio", false); }
+    public void setBackgroundAudio(boolean b) { prefs.edit().putBoolean("background_audio", b).apply(); }
+
+    public boolean isZeroBackgroundBattery() { return prefs.getBoolean("zero_bg_battery", true); }
+    public void setZeroBackgroundBattery(boolean b) {
+        prefs.edit().putBoolean("zero_bg_battery", b).apply();
+        if (b) setBackgroundAudio(false);
+    }
+
+    public boolean isSwipeGestures() { return prefs.getBoolean("swipe_gestures", true); }
+    public void setSwipeGestures(boolean b) { prefs.edit().putBoolean("swipe_gestures", b).apply(); }
+
+    public boolean isDoubleTapSeek() { return prefs.getBoolean("double_tap_seek", true); }
+    public void setDoubleTapSeek(boolean b) { prefs.edit().putBoolean("double_tap_seek", b).apply(); }
+
+    public boolean isShowClockBattery() { return prefs.getBoolean("show_clock_battery", true); }
+    public void setShowClockBattery(boolean b) { prefs.edit().putBoolean("show_clock_battery", b).apply(); }
+
+    public int getSeekStepSec() { return prefs.getInt("seek_step_sec", 10); }
+    public void setSeekStepSec(int sec) { prefs.edit().putInt("seek_step_sec", sec).apply(); }
+
+    public int getControlsHideSec() { return prefs.getInt("controls_hide_sec", 4); }
+    public void setControlsHideSec(int sec) { prefs.edit().putInt("controls_hide_sec", sec).apply(); }
+
+    public float getDefaultSpeed() { return prefs.getFloat("default_speed", 1.0f); }
+    public void setDefaultSpeed(float s) { prefs.edit().putFloat("default_speed", s).apply(); }
+
+    public int getDefaultAspect() { return prefs.getInt("default_aspect", 0); }
+    public void setDefaultAspect(int a) { prefs.edit().putInt("default_aspect", a).apply(); }
+
+    public String getPreferredAudioLang() { return prefs.getString("pref_audio_lang", AUDIO_LANG_AUTO); }
+    public void setPreferredAudioLang(String l) { prefs.edit().putString("pref_audio_lang", l).apply(); }
+
+    public String getRepeatMode() { return prefs.getString("repeat_mode", REPEAT_OFF); }
+    public void setRepeatMode(String r) { prefs.edit().putString("repeat_mode", r).apply(); }
+
+    public boolean isShuffle() { return prefs.getBoolean("shuffle_mode", false); }
+    public void setShuffle(boolean b) { prefs.edit().putBoolean("shuffle_mode", b).apply(); }
+
+    public boolean isShowShortClips() { return prefs.getBoolean("show_short_clips", true); }
+    public void setShowShortClips(boolean b) { prefs.edit().putBoolean("show_short_clips", b).apply(); }
+
+    public boolean isAllowMediaDelete() { return prefs.getBoolean("allow_media_delete", true); }
+    public void setAllowMediaDelete(boolean b) { prefs.edit().putBoolean("allow_media_delete", b).apply(); }
+
+    public void savePosition(String uri, int posMs, int durMs) {
+        if (uri == null || durMs <= 0) return;
+        if (posMs >= durMs - 3000) {
+            posPrefs.edit().remove(uri).apply();
+        } else if (posMs > 2000) {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("pos", posMs);
+                o.put("dur", durMs);
+                posPrefs.edit().putString(uri, o.toString()).apply();
+            } catch (JSONException ignored) {}
+        }
+    }
+
+    public int getSavedPosition(String uri) {
+        if (uri == null || !isResumeEnabled()) return 0;
+        String raw = posPrefs.getString(uri, null);
+        if (raw == null) return 0;
+        try {
+            return new JSONObject(raw).optInt("pos", 0);
+        } catch (JSONException e) {
+            return 0;
+        }
+    }
+
+    public void clearSavedPositions() {
+        posPrefs.edit().clear().apply();
+    }
+}
