@@ -8,8 +8,12 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
@@ -38,6 +42,7 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -62,7 +67,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private static final int ASPECT_16_9 = 2;
     private static final int ASPECT_4_3 = 3;
     private static final String[] ASPECT_LABELS = {"Auto Fit", "Fill", "16:9", "4:3"};
-    private static final float[] SPEEDS = {0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
+    private static final float[] SPEEDS = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
 
     private FrameLayout rootLayout;
     private SurfaceView surfaceView;
@@ -70,9 +75,13 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private boolean surfaceReady = false;
 
     private LinearLayout musicCardView;
+    private ImageView musicFallbackArtIv;
     private ImageView musicArtIv;
     private TextView musicTitleTv;
     private TextView musicArtistTv;
+    private TextView musicAtmosChipTv;
+    private TextView musicUpNextTv;
+    private final View[] eqVisBars = new View[5];
 
     private MediaPlayer mediaPlayer;
     private DolbyAudioEngine atmosEngine;
@@ -87,11 +96,13 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private boolean isPrepared = false;
     private boolean isSeeking = false;
     private boolean controlsVisible = true;
+    private boolean isScreenLocked = false;
     private int aspectMode = ASPECT_FIT;
-    private int speedIndex = 1; // 1.0x
+    private int speedIndex = 2; // 1.0x
     private int videoWidth = 16;
     private int videoHeight = 9;
     private int manualRotateState = 0; // 0=from settings/auto, 1=landscape, 2=portrait
+    private int sleepMinutes = 0;
 
     private LinearLayout topBar;
     private LinearLayout bottomBar;
@@ -101,6 +112,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private TextView queueCountTv;
     private TextView clockBatteryTv;
     private TextView atmosBadgeTv;
+    private TextView sleepBtn;
     private TextView rotateBtn;
     private TextView playPauseCenterBtn;
     private TextView playPauseSmallBtn;
@@ -114,6 +126,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private TextView repeatBtn;
     private TextView shuffleBtn;
     private TextView gestureHudTv;
+    private TextView unlockBtn;
     private SeekBar seekBar;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -131,6 +144,46 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     };
     private final Runnable hideHudRunnable = new Runnable() {
         @Override public void run() { gestureHudTv.setVisibility(View.GONE); }
+    };
+    private final Runnable hideUnlockRunnable = new Runnable() {
+        @Override public void run() {
+            if (unlockBtn != null) unlockBtn.setVisibility(View.GONE);
+        }
+    };
+    private final Runnable eqVisRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isForeground || !isCurrentAudio() || !isPrepared || mediaPlayer == null) return;
+            boolean playing = false;
+            try { playing = mediaPlayer.isPlaying(); } catch (Exception ignored) {}
+            if (!playing) return;
+            for (int i = 0; i < eqVisBars.length; i++) {
+                View b = eqVisBars[i];
+                if (b != null) {
+                    int hDp = 6 + random.nextInt(20);
+                    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) b.getLayoutParams();
+                    lp.height = UiHelper.dp(PlayerActivity.this, hDp);
+                    b.setLayoutParams(lp);
+                }
+            }
+            handler.postDelayed(this, 140);
+        }
+    };
+    private final Runnable sleepStopRunnable = new Runnable() {
+        @Override
+        public void run() {
+            sleepMinutes = 0;
+            if (sleepBtn != null) sleepBtn.setText("⏱");
+            if (isPrepared && mediaPlayer != null) {
+                try {
+                    if (mediaPlayer.isPlaying()) {
+                        mediaPlayer.pause();
+                        updatePlayPauseLabels();
+                        showHud("Sleep Timer: Playback Paused");
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
     };
     private final Runnable progressRunnable = new Runnable() {
         @Override
@@ -184,6 +237,9 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         }
         updateClockBattery(true);
         scheduleHideControls();
+        if (isCurrentAudio() && mediaPlayer == null) {
+            playAtIndex(currentIndex);
+        }
     }
 
     @Override
@@ -230,6 +286,21 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         currentIndex = 0;
 
         if (intent == null) return;
+        if (intent.getBooleanExtra("use_queue_transfer", false)
+                && QueueTransfer.uris != null && !QueueTransfer.uris.isEmpty()) {
+            queueUris.addAll(QueueTransfer.uris);
+            if (QueueTransfer.titles != null) queueTitles.addAll(QueueTransfer.titles);
+            if (QueueTransfer.artists != null) queueArtists.addAll(QueueTransfer.artists);
+            if (QueueTransfer.isAudioFlags != null) {
+                for (boolean b : QueueTransfer.isAudioFlags) queueIsAudio.add(b);
+            }
+            while (queueTitles.size() < queueUris.size()) queueTitles.add("Media");
+            while (queueArtists.size() < queueUris.size()) queueArtists.add("Unknown Artist");
+            while (queueIsAudio.size() < queueUris.size()) queueIsAudio.add(false);
+            currentIndex = Math.max(0, Math.min(queueUris.size() - 1, QueueTransfer.startIndex));
+            QueueTransfer.clear();
+            return;
+        }
         ArrayList<String> uris = intent.getStringArrayListExtra(EXTRA_VIDEO_URIS);
         ArrayList<String> titles = intent.getStringArrayListExtra(EXTRA_VIDEO_TITLES);
         ArrayList<String> artists = intent.getStringArrayListExtra(EXTRA_VIDEO_ARTISTS);
@@ -280,21 +351,37 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         musicCardView = new LinearLayout(this);
         musicCardView.setOrientation(LinearLayout.VERTICAL);
         musicCardView.setGravity(Gravity.CENTER);
-        musicCardView.setBackgroundColor(UiHelper.BG_DARK);
-        musicCardView.setPadding(UiHelper.dp(this, 24), UiHelper.dp(this, 80),
-                UiHelper.dp(this, 24), UiHelper.dp(this, 120));
+        Bitmap studioBackdrop = loadAssetBitmap("studio_atmos_backdrop.png", 2);
+        if (studioBackdrop != null) {
+            musicCardView.setBackground(new BitmapDrawable(getResources(), studioBackdrop));
+        } else {
+            musicCardView.setBackgroundColor(UiHelper.BG_DARK);
+        }
+        musicCardView.setPadding(UiHelper.dp(this, 24), UiHelper.dp(this, 76),
+                UiHelper.dp(this, 24), UiHelper.dp(this, 136));
         musicCardView.setVisibility(View.GONE);
 
         FrameLayout artFrame = new FrameLayout(this);
         LinearLayout.LayoutParams afLp = new LinearLayout.LayoutParams(
-                UiHelper.dp(this, 210), UiHelper.dp(this, 210));
+                UiHelper.dp(this, 224), UiHelper.dp(this, 224));
         artFrame.setLayoutParams(afLp);
         artFrame.setBackground(UiHelper.borderedRectPx(
                 this, UiHelper.BG_CARD, UiHelper.ACCENT, 2, 24));
+        artFrame.setClipToOutline(true);
+
+        musicFallbackArtIv = new ImageView(this);
+        musicFallbackArtIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        musicFallbackArtIv.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        Bitmap coverArt = loadAssetBitmap("studio_music_cover.png", 2);
+        if (coverArt != null) {
+            musicFallbackArtIv.setImageBitmap(coverArt);
+        }
+        artFrame.addView(musicFallbackArtIv);
 
         TextView notePlaceholder = new TextView(this);
         notePlaceholder.setText("♫");
-        notePlaceholder.setTextSize(64);
+        notePlaceholder.setTextSize(56);
         notePlaceholder.setTextColor(UiHelper.ACCENT);
         notePlaceholder.setGravity(Gravity.CENTER);
         artFrame.addView(notePlaceholder);
@@ -307,7 +394,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         musicCardView.addView(artFrame);
 
         musicTitleTv = new TextView(this);
-        musicTitleTv.setTextColor(UiHelper.TEXT_PRIMARY);
+        musicTitleTv.setTextColor(Color.WHITE);
         musicTitleTv.setTextSize(19);
         musicTitleTv.setTypeface(null, Typeface.BOLD);
         musicTitleTv.setGravity(Gravity.CENTER);
@@ -319,15 +406,63 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         musicCardView.addView(musicTitleTv);
 
         musicArtistTv = new TextView(this);
-        musicArtistTv.setTextColor(UiHelper.TEXT_SECONDARY);
-        musicArtistTv.setTextSize(14);
+        musicArtistTv.setTextColor(Color.parseColor("#CBD5E1"));
+        musicArtistTv.setTextSize(13);
         musicArtistTv.setGravity(Gravity.CENTER);
         musicArtistTv.setSingleLine(true);
         LinearLayout.LayoutParams maLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        maLp.topMargin = UiHelper.dp(this, 6);
+        maLp.topMargin = UiHelper.dp(this, 5);
         musicArtistTv.setLayoutParams(maLp);
         musicCardView.addView(musicArtistTv);
+
+        // Live 5-Bar Audio Equalizer Visualizer
+        LinearLayout eqVisRow = new LinearLayout(this);
+        eqVisRow.setOrientation(LinearLayout.HORIZONTAL);
+        eqVisRow.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        LinearLayout.LayoutParams eqLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, UiHelper.dp(this, 30));
+        eqLp.topMargin = UiHelper.dp(this, 12);
+        eqVisRow.setLayoutParams(eqLp);
+        for (int i = 0; i < eqVisBars.length; i++) {
+            View bar = new View(this);
+            bar.setBackground(UiHelper.roundRectPx(this, (i % 2 == 0) ? UiHelper.ACCENT : UiHelper.PURPLE, 3));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    UiHelper.dp(this, 5), UiHelper.dp(this, 8 + (i % 3) * 5));
+            if (i > 0) blp.leftMargin = UiHelper.dp(this, 5);
+            bar.setLayoutParams(blp);
+            eqVisBars[i] = bar;
+            eqVisRow.addView(bar);
+        }
+        musicCardView.addView(eqVisRow);
+
+        musicAtmosChipTv = new TextView(this);
+        musicAtmosChipTv.setTextSize(11);
+        musicAtmosChipTv.setTypeface(null, Typeface.BOLD);
+        musicAtmosChipTv.setTextColor(UiHelper.ACCENT);
+        musicAtmosChipTv.setBackground(UiHelper.borderedRectPx(
+                this, UiHelper.ACCENT_DIM, UiHelper.ACCENT, 1, 16));
+        musicAtmosChipTv.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 5),
+                UiHelper.dp(this, 12), UiHelper.dp(this, 5));
+        LinearLayout.LayoutParams acLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        acLp.topMargin = UiHelper.dp(this, 10);
+        musicAtmosChipTv.setLayoutParams(acLp);
+        musicAtmosChipTv.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showAtmosOverlay(); }
+        });
+        musicCardView.addView(musicAtmosChipTv);
+
+        musicUpNextTv = new TextView(this);
+        musicUpNextTv.setTextColor(Color.parseColor("#94A3B8"));
+        musicUpNextTv.setTextSize(11);
+        musicUpNextTv.setGravity(Gravity.CENTER);
+        musicUpNextTv.setSingleLine(true);
+        LinearLayout.LayoutParams unLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        unLp.topMargin = UiHelper.dp(this, 10);
+        musicUpNextTv.setLayoutParams(unLp);
+        musicCardView.addView(musicUpNextTv);
         rootLayout.addView(musicCardView);
 
         // Touch / gesture overlay
@@ -337,13 +472,15 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         setupTouchGestures(touchLayer);
         rootLayout.addView(touchLayer);
 
-        // Top Bar
+        // Top Bar with cinema top-down gradient scrim
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(Color.argb(200, 10, 12, 18));
+        topBar.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(235, 6, 8, 14), Color.argb(140, 6, 8, 14), Color.TRANSPARENT}));
         topBar.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 26),
-                UiHelper.dp(this, 8), UiHelper.dp(this, 10));
+                UiHelper.dp(this, 8), UiHelper.dp(this, 14));
         topBar.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
@@ -402,6 +539,18 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
             @Override public void onClick(View v) { cycleOrientation(); }
         });
         topBar.addView(rotateBtn);
+
+        TextView lockBtn = makeTopAction("🔒");
+        lockBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setScreenLocked(true); }
+        });
+        topBar.addView(lockBtn);
+
+        sleepBtn = makeTopAction("⏱");
+        sleepBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showSleepTimerDialog(); }
+        });
+        topBar.addView(sleepBtn);
 
         TextView queueBtn = makeTopAction("☰");
         queueBtn.setOnClickListener(new View.OnClickListener() {
@@ -469,8 +618,10 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         // Bottom Bar
         bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
-        bottomBar.setBackgroundColor(Color.argb(210, 10, 12, 18));
-        bottomBar.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 8),
+        bottomBar.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{Color.argb(242, 6, 8, 14), Color.argb(185, 6, 8, 14), Color.TRANSPARENT}));
+        bottomBar.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 16),
                 UiHelper.dp(this, 12), UiHelper.dp(this, 24));
         bottomBar.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
@@ -495,7 +646,9 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
             @Override
             public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
                 if (fromUser && isPrepared) {
-                    currentTimeTv.setText(VideoItem.formatDuration(progress));
+                    String posStr = VideoItem.formatDuration(progress);
+                    currentTimeTv.setText(posStr);
+                    showHud(posStr + " / " + totalTimeTv.getText());
                 }
             }
             @Override
@@ -599,6 +752,27 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
 
         rootLayout.addView(bottomBar);
 
+        // Floating Unlock button (shown when screen is locked)
+        unlockBtn = new TextView(this);
+        unlockBtn.setText("🔒 Screen Locked · Tap to Unlock");
+        unlockBtn.setTextColor(Color.WHITE);
+        unlockBtn.setTextSize(13);
+        unlockBtn.setTypeface(null, Typeface.BOLD);
+        unlockBtn.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 10),
+                UiHelper.dp(this, 16), UiHelper.dp(this, 10));
+        unlockBtn.setBackground(UiHelper.borderedRectPx(
+                this, Color.argb(220, 16, 20, 31), UiHelper.ACCENT, 1, 20));
+        FrameLayout.LayoutParams ulLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        ulLp.bottomMargin = UiHelper.dp(this, 32);
+        unlockBtn.setLayoutParams(ulLp);
+        unlockBtn.setVisibility(View.GONE);
+        unlockBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setScreenLocked(false); }
+        });
+        rootLayout.addView(unlockBtn);
+
         // Overlay container
         overlayContainer = new FrameLayout(this);
         overlayContainer.setBackgroundColor(Color.argb(180, 0, 0, 0));
@@ -653,6 +827,10 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         final GestureDetector detector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override
             public boolean onSingleTapConfirmed(MotionEvent e) {
+                if (isScreenLocked) {
+                    showUnlockButtonTemporarily();
+                    return true;
+                }
                 if (overlayContainer.getVisibility() == View.VISIBLE) {
                     hideOverlay();
                 } else if (!isCurrentAudio()) {
@@ -664,7 +842,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
 
             @Override
             public boolean onDoubleTap(MotionEvent e) {
-                if (!settings.isDoubleTapSeek()) return true;
+                if (isScreenLocked || !settings.isDoubleTapSeek()) return true;
                 int stepSec = settings.getSeekStepSec();
                 int w = rootLayout.getWidth();
                 if (e.getX() < w * 0.45f) {
@@ -684,7 +862,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
                 detector.onTouchEvent(event);
-                if (!settings.isSwipeGestures() || isCurrentAudio()) return true;
+                if (isScreenLocked || !settings.isSwipeGestures() || isCurrentAudio()) return true;
                 int action = event.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
                     swipeStartX = event.getX();
@@ -708,13 +886,14 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                             WindowManager.LayoutParams wlp = getWindow().getAttributes();
                             wlp.screenBrightness = nb;
                             getWindow().setAttributes(wlp);
-                            showHud("Brightness " + Math.round(nb * 100) + "%");
+                            int pct = Math.round(nb * 100);
+                            showHud("☀ Brightness " + pct + "% " + makeBar(pct));
                         } else {
                             int maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
                             int nv = Math.max(0, Math.min(maxVol, Math.round(startVolume + delta * maxVol)));
                             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nv, 0);
                             int pct = maxVol > 0 ? Math.round((nv * 100f) / maxVol) : 0;
-                            showHud("Volume " + pct + "%");
+                            showHud("🔊 Volume " + pct + "% " + makeBar(pct));
                         }
                     }
                 }
@@ -752,6 +931,11 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         repeatBtn.setText("Repeat: " + settings.getRepeatMode());
         repeatBtn.setTextColor(SettingsStore.REPEAT_OFF.equals(settings.getRepeatMode()) ? Color.WHITE : UiHelper.ACCENT);
         clockBatteryTv.setVisibility(settings.isShowClockBattery() ? View.VISIBLE : View.GONE);
+        if (musicAtmosChipTv != null) {
+            musicAtmosChipTv.setText(on
+                    ? "⚡ Dolby Atmos" + ch + " • " + atmosEngine.getProfile() + " • " + atmosEngine.getSpeakerSummary()
+                    : "Dolby Atmos OFF (Tap to enable)");
+        }
     }
 
     private void updateModeVisibility() {
@@ -763,6 +947,15 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
             setControlsVisible(true);
             musicTitleTv.setText(queueTitles.get(currentIndex));
             musicArtistTv.setText(queueArtists.get(currentIndex));
+            if (musicUpNextTv != null) {
+                if (queueTitles.size() > 1) {
+                    int nextIdx = (currentIndex + 1) % queueTitles.size();
+                    musicUpNextTv.setText("Up Next: " + queueTitles.get(nextIdx));
+                    musicUpNextTv.setVisibility(View.VISIBLE);
+                } else {
+                    musicUpNextTv.setVisibility(View.GONE);
+                }
+            }
             VideoItem dummy = new VideoItem();
             dummy.isAudio = true;
             dummy.uriString = queueUris.get(currentIndex);
@@ -1103,9 +1296,57 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         }
 
         handler.removeCallbacks(progressRunnable);
+        handler.removeCallbacks(eqVisRunnable);
         if (isForeground && playing) {
             handler.post(progressRunnable);
+            if (isCurrentAudio()) {
+                handler.post(eqVisRunnable);
+            }
         }
+    }
+
+    private Bitmap loadAssetBitmap(String name, int sampleSize) {
+        try {
+            InputStream is = getAssets().open(name);
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sampleSize;
+            Bitmap bmp = BitmapFactory.decodeStream(is, null, opts);
+            is.close();
+            return bmp;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static String makeBar(int pct) {
+        int filled = Math.max(0, Math.min(10, Math.round(pct / 10f)));
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < 10; i++) sb.append(i < filled ? "▮" : "▯");
+        sb.append("]");
+        return sb.toString();
+    }
+
+    private void showSleepTimerDialog() {
+        final String[] opts = {"Off", "15 minutes", "30 minutes", "45 minutes", "60 minutes"};
+        final int[] mins = {0, 15, 30, 45, 60};
+        new AlertDialog.Builder(this)
+                .setTitle("Sleep Timer")
+                .setItems(opts, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        handler.removeCallbacks(sleepStopRunnable);
+                        sleepMinutes = mins[which];
+                        if (sleepMinutes > 0) {
+                            handler.postDelayed(sleepStopRunnable, sleepMinutes * 60L * 1000L);
+                            if (sleepBtn != null) sleepBtn.setText("⏱" + sleepMinutes);
+                            showHud("Sleep Timer: " + sleepMinutes + "m");
+                        } else {
+                            if (sleepBtn != null) sleepBtn.setText("⏱");
+                            showHud("Sleep Timer Off");
+                        }
+                    }
+                })
+                .show();
     }
 
     private void seekBy(int deltaMs) {
@@ -1262,12 +1503,48 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         scheduleHideControls();
     }
 
-    private void setControlsVisible(boolean visible) {
+    private void setScreenLocked(boolean locked) {
+        isScreenLocked = locked;
+        if (locked) {
+            setControlsVisible(false);
+            showUnlockButtonTemporarily();
+            showHud("Screen Locked");
+        } else {
+            handler.removeCallbacks(hideUnlockRunnable);
+            if (unlockBtn != null) unlockBtn.setVisibility(View.GONE);
+            setControlsVisible(true);
+            scheduleHideControls();
+            showHud("Screen Unlocked");
+        }
+    }
+
+    private void showUnlockButtonTemporarily() {
+        if (unlockBtn == null) return;
+        unlockBtn.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideUnlockRunnable);
+        handler.postDelayed(hideUnlockRunnable, 2500);
+    }
+
+    private void setControlsVisible(final boolean visible) {
         controlsVisible = visible;
-        int vis = visible ? View.VISIBLE : View.GONE;
-        topBar.setVisibility(vis);
-        bottomBar.setVisibility(vis);
-        centerControls.setVisibility(vis);
+        if (visible) {
+            topBar.setVisibility(View.VISIBLE);
+            bottomBar.setVisibility(View.VISIBLE);
+            centerControls.setVisibility(View.VISIBLE);
+            topBar.animate().alpha(1f).setDuration(150).withEndAction(null).start();
+            bottomBar.animate().alpha(1f).setDuration(150).withEndAction(null).start();
+            centerControls.animate().alpha(1f).setDuration(150).withEndAction(null).start();
+        } else {
+            topBar.animate().alpha(0f).setDuration(150).withEndAction(new Runnable() {
+                @Override public void run() { if (!controlsVisible) topBar.setVisibility(View.GONE); }
+            }).start();
+            bottomBar.animate().alpha(0f).setDuration(150).withEndAction(new Runnable() {
+                @Override public void run() { if (!controlsVisible) bottomBar.setVisibility(View.GONE); }
+            }).start();
+            centerControls.animate().alpha(0f).setDuration(150).withEndAction(new Runnable() {
+                @Override public void run() { if (!controlsVisible) centerControls.setVisibility(View.GONE); }
+            }).start();
+        }
     }
 
     private void scheduleHideControls() {
@@ -1313,9 +1590,9 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
         surfaceReady = true;
-        if (mediaPlayer == null) {
+        if (mediaPlayer == null && !isCurrentAudio()) {
             playAtIndex(currentIndex);
-        } else if (!isCurrentAudio()) {
+        } else if (!isCurrentAudio() && mediaPlayer != null) {
             mediaPlayer.setDisplay(holder);
         }
     }
@@ -1344,6 +1621,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         super.onPause();
         isForeground = false;
         handler.removeCallbacks(progressRunnable);
+        handler.removeCallbacks(eqVisRunnable);
         handler.removeCallbacks(hideControlsRunnable);
         handler.removeCallbacks(hideHudRunnable);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

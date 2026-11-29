@@ -3,7 +3,7 @@
 **AtmosPlay** is a lightweight, plain-Java Android video & music player featuring an integrated **Dolby Atmos 7.1** virtual surround audio engine, **7.1 Speaker Setup**, folder & playlist management, in-app media deletion, customizable themes, and **Zero Background Battery Saver**.
 
 - **Package:** `com.buddyapps.atmosplayer`
-- **Current Version:** `v2.4` (`versionCode 8`)
+- **Current Version:** `v2.6` (`versionCode 10`)
 - **Min SDK:** Android 8.0 (API 26) | **Target SDK:** API 36
 - **Developer:** Santosh Thakur (`skt019@gmail.com`)
 
@@ -12,7 +12,7 @@
 ## Download APK
 
 - **Latest Release:** [Releases Page](https://github.com/skt019/atmosplayer/releases/latest)
-- **Direct APK Download:** [AtmosPlay-v2.4.apk](https://github.com/skt019/atmosplayer/releases/latest/download/AtmosPlay-v2.4.apk)
+- **Direct APK Download:** [AtmosPlay-v2.6.apk](https://github.com/skt019/atmosplayer/releases/latest/download/AtmosPlay-v2.6.apk)
 
 ---
 
@@ -55,6 +55,8 @@
 | **v2.2** | Added developer & contact information (`Santosh Thakur`, `skt019@gmail.com`) and library/player polish. |
 | **v2.3** | Added **Dolby Atmos 7.1 Surround** mode (`versionCode 5`) for wide 7.1 cinema soundstage virtualization. |
 | **v2.4** | Added **Video & Music Delete** (Settings bulk manager + item menu delete via `MediaStore.createDeleteRequest`), **Dolby Atmos 7.1 Speaker Setup** (presets + 8-channel `FL/FR/C/LFE/SL/SR/RL/RR` levels & L/R balance), **Zero Background Battery Saver**, and compact small-text Developer/Contact info directly under `Rescan Videos & Music` in the 3-dot menu (`versionCode 6`–`8`). |
+| **v2.5** | Added **ViewHolder list recycling**, **fling-aware thumbnail loading & negative-miss cache**, **160ms debounced search**, **fast-scroll**, **video Resume progress bar & badge**, **long-press & 1-tap Favourite (`★`)**, **Player Screen Lock (`🔒`)**, and **smooth control fade animations** (`versionCode 9`). |
+| **v2.6** | Fixed **first-song music playback** (starts audio without waiting for SurfaceView), added **in-memory queue transfer** for 1,000+ track playlists, **Pro Music Studio** (bundled HD studio artwork, live 5-bar equalizer visualizer, Dolby 7.1 status pill, Up Next preview), **Pro Video Player** (gradient scrims, Sleep Timer `⏱`, `0.5x–2.0x` speed, live seek & brightness/volume bar HUD), and automatic **What's New** popup on every app update (`versionCode 10`). |
 
 ---
 

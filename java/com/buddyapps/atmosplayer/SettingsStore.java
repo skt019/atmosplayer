@@ -105,6 +105,9 @@ public class SettingsStore {
     public boolean isAllowMediaDelete() { return prefs.getBoolean("allow_media_delete", true); }
     public void setAllowMediaDelete(boolean b) { prefs.edit().putBoolean("allow_media_delete", b).apply(); }
 
+    public int getLastSeenVersionCode() { return prefs.getInt("last_seen_version_code", 0); }
+    public void setLastSeenVersionCode(int code) { prefs.edit().putInt("last_seen_version_code", code).apply(); }
+
     public void savePosition(String uri, int posMs, int durMs) {
         if (uri == null || durMs <= 0) return;
         if (posMs >= durMs - 3000) {

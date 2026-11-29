@@ -287,7 +287,7 @@ public class SettingsActivity extends Activity {
         footer.setLayoutParams(fLp);
 
         TextView devTv = new TextView(this);
-        devTv.setText("AtmosPlay v2.4  •  Developer: Santosh Thakur");
+        devTv.setText("AtmosPlay v2.6  •  Developer: Santosh Thakur");
         devTv.setTextSize(10);
         devTv.setTextColor(UiHelper.TEXT_SECONDARY);
         devTv.setGravity(Gravity.CENTER);

@@ -18,6 +18,7 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AbsListView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -26,6 +27,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.PopupWindow;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
@@ -107,7 +109,11 @@ public class MainActivity extends Activity {
     private final TextView[] navBtns = new TextView[5];
 
     private final List<Object> displayRows = new ArrayList<>();
+    private final List<VideoItem> cachedMediaList = new ArrayList<>();
     private LibraryAdapter listAdapter;
+    private final Runnable searchDebounceRunnable = new Runnable() {
+        @Override public void run() { rebuildVisibleRows(); }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -118,7 +124,90 @@ public class MainActivity extends Activity {
         appliedTheme = settings.getTheme();
         UiHelper.applyTheme(this);
         buildUi();
+        checkAndShowWhatsNew(false);
         checkPermissionsAndLoad();
+    }
+
+    private void checkAndShowWhatsNew(boolean forceShow) {
+        int curCode = 10;
+        String verName = "2.6";
+        try {
+            android.content.pm.PackageInfo pi =
+                    getPackageManager().getPackageInfo(getPackageName(), 0);
+            curCode = (int) pi.getLongVersionCode();
+            if (pi.versionName != null) verName = pi.versionName;
+        } catch (Throwable ignored) {}
+
+        int lastSeen = settings.getLastSeenVersionCode();
+        if (!forceShow && lastSeen >= curCode) return;
+        settings.setLastSeenVersionCode(curCode);
+
+        ScrollView sv = new ScrollView(this);
+        sv.setBackground(UiHelper.borderedRectPx(
+                this, UiHelper.BG_CARD, UiHelper.ACCENT_DIM, 1, 16));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = UiHelper.dp(this, 18);
+        box.setPadding(pad, pad, pad, pad);
+        sv.addView(box);
+
+        TextView badge = UiHelper.makeBadge(this, "NEW UPDATE", UiHelper.ACCENT_DIM, UiHelper.ACCENT);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bLp.bottomMargin = UiHelper.dp(this, 6);
+        badge.setLayoutParams(bLp);
+        box.addView(badge);
+
+        TextView hdr = new TextView(this);
+        hdr.setText("What's New in AtmosPlay v" + verName);
+        hdr.setTextColor(UiHelper.TEXT_PRIMARY);
+        hdr.setTextSize(17);
+        hdr.setTypeface(null, Typeface.BOLD);
+        box.addView(hdr);
+
+        String[] notes = {
+                "• Fixed First-Song Playback: Tapping any song in Music now starts playing immediately.",
+                "• Pro Music Studio: Bundled HD studio artwork cover, live 5-bar equalizer visualizer, Dolby 7.1 badge & Up Next preview.",
+                "• Pro Video Player: Cinema gradient controls, Screen Lock (🔒), Sleep Timer (⏱), 0.5x–2.0x speed, and live seek/gesture HUD.",
+                "• Smoother Scrolling: ViewHolder recycling, fast-scroll thumb, debounced search & resume progress bars.",
+                "• Dolby Atmos 7.1 Speaker Setup & Media Delete: Full 8-channel FL/FR/C/LFE/SL/SR/RL/RR control + safe file delete.",
+                "• Zero Background Battery Saver: Stops playback, timers & audio DSP completely when minimized."
+        };
+        for (String line : notes) {
+            TextView tv = new TextView(this);
+            tv.setText(line);
+            tv.setTextColor(UiHelper.TEXT_SECONDARY);
+            tv.setTextSize(12.5f);
+            LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lLp.topMargin = UiHelper.dp(this, 7);
+            tv.setLayoutParams(lLp);
+            box.addView(tv);
+        }
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        Button okBtn = new Button(this);
+        okBtn.setText("Continue to App");
+        okBtn.setAllCaps(false);
+        okBtn.setTextSize(13);
+        okBtn.setTypeface(null, Typeface.BOLD);
+        okBtn.setTextColor(UiHelper.isLightTheme(this) ? Color.WHITE : UiHelper.BG_DARK);
+        okBtn.setBackground(UiHelper.roundRectPx(this, UiHelper.ACCENT, 12));
+        LinearLayout.LayoutParams okLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 42));
+        okLp.topMargin = UiHelper.dp(this, 14);
+        okBtn.setLayoutParams(okLp);
+        okBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (holder[0] != null) holder[0].dismiss(); }
+        });
+        box.addView(okBtn);
+
+        AlertDialog dlg = new AlertDialog.Builder(this).setView(sv).create();
+        holder[0] = dlg;
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        }
     }
 
     @Override
@@ -309,7 +398,12 @@ public class MainActivity extends Activity {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                 searchQuery = s != null ? s.toString().trim().toLowerCase() : "";
                 clearSearchTv.setVisibility(searchQuery.isEmpty() ? View.GONE : View.VISIBLE);
-                rebuildVisibleRows();
+                mainHandler.removeCallbacks(searchDebounceRunnable);
+                if (searchQuery.isEmpty()) {
+                    rebuildVisibleRows();
+                } else {
+                    mainHandler.postDelayed(searchDebounceRunnable, 160);
+                }
             }
             @Override public void afterTextChanged(Editable s) {}
         });
@@ -344,10 +438,26 @@ public class MainActivity extends Activity {
         listView.setDivider(null);
         listView.setDividerHeight(0);
         listView.setClipToPadding(false);
+        listView.setFastScrollEnabled(true);
+        listView.setScrollingCacheEnabled(false);
         listView.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 4),
                 UiHelper.dp(this, 12), UiHelper.dp(this, 16));
         listAdapter = new LibraryAdapter();
         listView.setAdapter(listAdapter);
+        listView.setOnScrollListener(new AbsListView.OnScrollListener() {
+            private boolean wasFlinging = false;
+            @Override
+            public void onScrollStateChanged(AbsListView view, int scrollState) {
+                boolean isFling = (scrollState == SCROLL_STATE_FLING);
+                ThumbnailLoader.setFlinging(isFling);
+                if (wasFlinging && scrollState == SCROLL_STATE_IDLE) {
+                    listAdapter.notifyDataSetChanged();
+                }
+                wasFlinging = isFling;
+            }
+            @Override
+            public void onScroll(AbsListView view, int firstVisibleItem, int visibleItemCount, int totalItemCount) {}
+        });
         contentFrame.addView(listView);
 
         emptyTv = new TextView(this);
@@ -477,6 +587,12 @@ public class MainActivity extends Activity {
                 Toast.makeText(MainActivity.this, "Rescanning phone storage…", Toast.LENGTH_SHORT).show();
             }
         });
+        addMenuRow(card, "✨ What's New", new Runnable() {
+            @Override public void run() {
+                popup.dismiss();
+                checkAndShowWhatsNew(true);
+            }
+        });
 
         card.addView(UiHelper.makeDivider(this));
 
@@ -486,7 +602,7 @@ public class MainActivity extends Activity {
                 UiHelper.dp(this, 14), UiHelper.dp(this, 4));
 
         TextView verTv = new TextView(this);
-        verTv.setText("AtmosPlay v2.4");
+        verTv.setText("AtmosPlay v2.6");
         verTv.setTextSize(9.5f);
         verTv.setTypeface(null, Typeface.BOLD);
         verTv.setTextColor(UiHelper.TEXT_SECONDARY);
@@ -1102,6 +1218,10 @@ public class MainActivity extends Activity {
             emptyTv.setText("No videos found");
         }
 
+        cachedMediaList.clear();
+        for (Object o : displayRows) {
+            if (o instanceof VideoItem) cachedMediaList.add((VideoItem) o);
+        }
         listAdapter.notifyDataSetChanged();
         if (hasAnyMediaPermission()) {
             emptyTv.setVisibility(displayRows.isEmpty() ? View.VISIBLE : View.GONE);
@@ -1124,18 +1244,28 @@ public class MainActivity extends Activity {
             artists.add(v.artist != null ? v.artist : v.folderName);
             audioFlags[i] = v.isAudio;
         }
+        QueueTransfer.set(uris, titles, artists, audioFlags, startIndex);
         Intent intent = new Intent(this, PlayerActivity.class);
-        intent.putStringArrayListExtra(PlayerActivity.EXTRA_VIDEO_URIS, uris);
-        intent.putStringArrayListExtra(PlayerActivity.EXTRA_VIDEO_TITLES, titles);
-        intent.putStringArrayListExtra(PlayerActivity.EXTRA_VIDEO_ARTISTS, artists);
-        intent.putExtra(PlayerActivity.EXTRA_IS_AUDIO_FLAGS, audioFlags);
         intent.putExtra(PlayerActivity.EXTRA_START_INDEX, startIndex);
+        intent.putExtra("use_queue_transfer", true);
         startActivity(intent);
     }
 
+    private boolean isInFavourite(String uri) {
+        if (uri == null) return false;
+        for (PlaylistStore.Playlist p : playlistStore.getAll()) {
+            if (PlaylistStore.ID_FAVOURITE.equals(p.id)) {
+                return p.videoUris.contains(uri);
+            }
+        }
+        return false;
+    }
+
     private void showMediaMenu(final VideoItem item, final List<VideoItem> contextQueue, final int idx) {
+        final boolean isFav = isInFavourite(item.uriString);
         List<String> opts = new ArrayList<>();
         opts.add(item.isAudio ? "Play Song" : "Play Video");
+        opts.add(isFav ? "★ Remove from Favourite" : "★ Add to Favourite");
         opts.add("Add to Playlist");
         if (activeTab == TAB_PLAYLISTS && openedPlaylist != null && !openedPlaylist.isSmart) {
             opts.add("Remove from Playlist");
@@ -1154,6 +1284,14 @@ public class MainActivity extends Activity {
                         String choice = arr[which];
                         if ("Play Video".equals(choice) || "Play Song".equals(choice)) {
                             openPlayer(contextQueue, idx);
+                        } else if ("★ Add to Favourite".equals(choice)) {
+                            playlistStore.addVideoToPlaylist(PlaylistStore.ID_FAVOURITE, item.uriString);
+                            Toast.makeText(MainActivity.this, "Added to Favourite ★", Toast.LENGTH_SHORT).show();
+                            if (activeTab == TAB_PLAYLISTS) reloadPlaylistState();
+                        } else if ("★ Remove from Favourite".equals(choice)) {
+                            playlistStore.removeVideoFromPlaylist(PlaylistStore.ID_FAVOURITE, item.uriString);
+                            Toast.makeText(MainActivity.this, "Removed from Favourite", Toast.LENGTH_SHORT).show();
+                            if (activeTab == TAB_PLAYLISTS) reloadPlaylistState();
                         } else if ("Add to Playlist".equals(choice)) {
                             showPickPlaylistDialog(item);
                         } else if ("Remove from Playlist".equals(choice) && openedPlaylist != null) {
@@ -1410,283 +1548,394 @@ public class MainActivity extends Activity {
         @Override
         public View getView(final int position, View convertView, ViewGroup parent) {
             Object item = displayRows.get(position);
-            if (item instanceof FolderItem) return buildFolderRow((FolderItem) item);
-            if (item instanceof PlaylistStore.Playlist) return buildPlaylistRow((PlaylistStore.Playlist) item);
-            return buildMediaRow((VideoItem) item, position);
+            if (item instanceof FolderItem) return bindFolderRow((FolderItem) item, convertView);
+            if (item instanceof PlaylistStore.Playlist) return bindPlaylistRow((PlaylistStore.Playlist) item, convertView);
+            return bindMediaRow((VideoItem) item, position, convertView);
         }
 
-        private View buildMediaRow(final VideoItem v, final int position) {
-            LinearLayout card = new LinearLayout(MainActivity.this);
-            card.setOrientation(LinearLayout.HORIZONTAL);
-            card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setBackground(UiHelper.borderedRectPx(
-                    MainActivity.this, UiHelper.BG_CARD, UiHelper.BORDER_SUBTLE, 1, 12));
-            int pad = UiHelper.dp(MainActivity.this, 10);
-            card.setPadding(pad, pad, pad, pad);
+        private class MediaHolder {
+            LinearLayout wrapper;
+            LinearLayout card;
+            FrameLayout thumbBox;
+            TextView noteTv;
+            ImageView iv;
+            TextView durBadge;
+            FrameLayout resumeTrack;
+            View resumeFill;
+            TextView titleTv;
+            TextView resBadge;
+            TextView dlBadge;
+            TextView resumeBadge;
+            TextView metaTv;
+            TextView menuBtn;
+            VideoItem boundItem;
+            int boundPos;
+            boolean wasAudio = false;
+        }
 
-            LinearLayout wrapper = new LinearLayout(MainActivity.this);
-            wrapper.setOrientation(LinearLayout.VERTICAL);
-            wrapper.setPadding(0, UiHelper.dp(MainActivity.this, 4), 0, UiHelper.dp(MainActivity.this, 4));
-            wrapper.addView(card);
+        private View bindMediaRow(VideoItem v, int position, View convertView) {
+            final MediaHolder h;
+            if (convertView == null || !(convertView.getTag() instanceof MediaHolder)) {
+                h = new MediaHolder();
+                h.card = new LinearLayout(MainActivity.this);
+                h.card.setOrientation(LinearLayout.HORIZONTAL);
+                h.card.setGravity(Gravity.CENTER_VERTICAL);
+                h.card.setBackground(UiHelper.borderedRectPx(
+                        MainActivity.this, UiHelper.BG_CARD, UiHelper.BORDER_SUBTLE, 1, 12));
+                int pad = UiHelper.dp(MainActivity.this, 10);
+                h.card.setPadding(pad, pad, pad, pad);
 
-            FrameLayout thumbBox = new FrameLayout(MainActivity.this);
-            int thumbW = v.isAudio ? UiHelper.dp(MainActivity.this, 68) : UiHelper.dp(MainActivity.this, 114);
-            int thumbH = v.isAudio ? UiHelper.dp(MainActivity.this, 68) : UiHelper.dp(MainActivity.this, 70);
-            thumbBox.setLayoutParams(new LinearLayout.LayoutParams(thumbW, thumbH));
-            thumbBox.setBackground(UiHelper.roundRectPx(MainActivity.this, UiHelper.BG_ELEVATED, 8));
+                h.wrapper = new LinearLayout(MainActivity.this);
+                h.wrapper.setOrientation(LinearLayout.VERTICAL);
+                h.wrapper.setPadding(0, UiHelper.dp(MainActivity.this, 4), 0, UiHelper.dp(MainActivity.this, 4));
+                h.wrapper.addView(h.card);
 
-            if (v.isAudio) {
-                TextView note = new TextView(MainActivity.this);
-                note.setText("♫");
-                note.setTextSize(26);
-                note.setTextColor(UiHelper.ACCENT);
-                note.setGravity(Gravity.CENTER);
-                thumbBox.addView(note);
-            }
+                h.thumbBox = new FrameLayout(MainActivity.this);
+                h.thumbBox.setBackground(UiHelper.roundRectPx(MainActivity.this, UiHelper.BG_ELEVATED, 8));
 
-            ImageView iv = new ImageView(MainActivity.this);
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            iv.setLayoutParams(new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            ThumbnailLoader.load(MainActivity.this, v, iv);
-            thumbBox.addView(iv);
+                h.noteTv = new TextView(MainActivity.this);
+                h.noteTv.setText("♫");
+                h.noteTv.setTextSize(26);
+                h.noteTv.setTextColor(UiHelper.ACCENT);
+                h.noteTv.setGravity(Gravity.CENTER);
+                h.thumbBox.addView(h.noteTv);
 
-            TextView durBadge = UiHelper.makeBadge(
-                    MainActivity.this,
-                    VideoItem.formatDuration(v.durationMs),
-                    Color.argb(200, 0, 0, 0),
-                    Color.WHITE);
-            FrameLayout.LayoutParams dbLp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM | Gravity.END);
-            dbLp.setMargins(0, 0, UiHelper.dp(MainActivity.this, 4), UiHelper.dp(MainActivity.this, 4));
-            durBadge.setLayoutParams(dbLp);
-            thumbBox.addView(durBadge);
-            card.addView(thumbBox);
+                h.iv = new ImageView(MainActivity.this);
+                h.iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                h.iv.setLayoutParams(new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                h.thumbBox.addView(h.iv);
 
-            LinearLayout infoCol = new LinearLayout(MainActivity.this);
-            infoCol.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            icLp.leftMargin = UiHelper.dp(MainActivity.this, 10);
-            infoCol.setLayoutParams(icLp);
+                h.durBadge = UiHelper.makeBadge(
+                        MainActivity.this, "0:00", Color.argb(200, 0, 0, 0), Color.WHITE);
+                FrameLayout.LayoutParams dbLp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.BOTTOM | Gravity.END);
+                dbLp.setMargins(0, 0, UiHelper.dp(MainActivity.this, 4), UiHelper.dp(MainActivity.this, 6));
+                h.durBadge.setLayoutParams(dbLp);
+                h.thumbBox.addView(h.durBadge);
 
-            TextView titleTv = new TextView(MainActivity.this);
-            titleTv.setText(v.title);
-            titleTv.setTextColor(UiHelper.TEXT_PRIMARY);
-            titleTv.setTextSize(14);
-            titleTv.setTypeface(null, Typeface.BOLD);
-            titleTv.setMaxLines(2);
-            infoCol.addView(titleTv);
+                h.resumeTrack = new FrameLayout(MainActivity.this);
+                h.resumeTrack.setBackgroundColor(Color.argb(140, 0, 0, 0));
+                h.resumeTrack.setLayoutParams(new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(MainActivity.this, 3), Gravity.BOTTOM));
+                h.resumeFill = new View(MainActivity.this);
+                h.resumeFill.setBackgroundColor(UiHelper.ACCENT);
+                h.resumeTrack.addView(h.resumeFill);
+                h.thumbBox.addView(h.resumeTrack);
+                h.card.addView(h.thumbBox);
 
-            LinearLayout badges = new LinearLayout(MainActivity.this);
-            badges.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            bLp.topMargin = UiHelper.dp(MainActivity.this, 5);
-            badges.setLayoutParams(bLp);
+                LinearLayout infoCol = new LinearLayout(MainActivity.this);
+                infoCol.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                icLp.leftMargin = UiHelper.dp(MainActivity.this, 10);
+                infoCol.setLayoutParams(icLp);
 
-            String res = v.getResolutionLabel();
-            if (!res.isEmpty()) {
-                badges.addView(UiHelper.makeBadge(MainActivity.this, res, UiHelper.ACCENT_DIM, UiHelper.ACCENT));
-            }
-            if (v.isInDownloadFolder()) {
-                TextView dl = UiHelper.makeBadge(MainActivity.this, "Downloaded",
+                h.titleTv = new TextView(MainActivity.this);
+                h.titleTv.setTextColor(UiHelper.TEXT_PRIMARY);
+                h.titleTv.setTextSize(14);
+                h.titleTv.setTypeface(null, Typeface.BOLD);
+                h.titleTv.setMaxLines(2);
+                infoCol.addView(h.titleTv);
+
+                LinearLayout badges = new LinearLayout(MainActivity.this);
+                badges.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                bLp.topMargin = UiHelper.dp(MainActivity.this, 5);
+                badges.setLayoutParams(bLp);
+
+                h.resBadge = UiHelper.makeBadge(MainActivity.this, "", UiHelper.ACCENT_DIM, UiHelper.ACCENT);
+                badges.addView(h.resBadge);
+
+                h.dlBadge = UiHelper.makeBadge(MainActivity.this, "Downloaded",
                         Color.parseColor("#133A2E"), UiHelper.GREEN);
                 LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 dlLp.leftMargin = UiHelper.dp(MainActivity.this, 5);
-                dl.setLayoutParams(dlLp);
-                badges.addView(dl);
-            }
-            infoCol.addView(badges);
+                h.dlBadge.setLayoutParams(dlLp);
+                badges.addView(h.dlBadge);
 
-            TextView metaTv = new TextView(MainActivity.this);
+                h.resumeBadge = UiHelper.makeBadge(MainActivity.this, "Resume",
+                        Color.parseColor("#3B2A12"), UiHelper.AMBER);
+                LinearLayout.LayoutParams rsLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rsLp.leftMargin = UiHelper.dp(MainActivity.this, 5);
+                h.resumeBadge.setLayoutParams(rsLp);
+                badges.addView(h.resumeBadge);
+                infoCol.addView(badges);
+
+                h.metaTv = new TextView(MainActivity.this);
+                h.metaTv.setTextColor(UiHelper.TEXT_SECONDARY);
+                h.metaTv.setTextSize(11);
+                h.metaTv.setSingleLine(true);
+                LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                mLp.topMargin = UiHelper.dp(MainActivity.this, 4);
+                h.metaTv.setLayoutParams(mLp);
+                infoCol.addView(h.metaTv);
+                h.card.addView(infoCol);
+
+                h.menuBtn = new TextView(MainActivity.this);
+                h.menuBtn.setText("⋮");
+                h.menuBtn.setTextColor(UiHelper.TEXT_SECONDARY);
+                h.menuBtn.setTextSize(20);
+                h.menuBtn.setGravity(Gravity.CENTER);
+                h.menuBtn.setPadding(UiHelper.dp(MainActivity.this, 10), UiHelper.dp(MainActivity.this, 8),
+                        UiHelper.dp(MainActivity.this, 6), UiHelper.dp(MainActivity.this, 8));
+                h.menuBtn.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View view) {
+                        if (h.boundItem != null) showMediaMenu(h.boundItem, cachedMediaList, h.boundPos);
+                    }
+                });
+                h.card.addView(h.menuBtn);
+
+                h.card.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View view) {
+                        openPlayer(cachedMediaList, h.boundPos);
+                    }
+                });
+                h.card.setOnLongClickListener(new View.OnLongClickListener() {
+                    @Override public boolean onLongClick(View view) {
+                        if (h.boundItem != null) showMediaMenu(h.boundItem, cachedMediaList, h.boundPos);
+                        return true;
+                    }
+                });
+
+                h.wasAudio = !v.isAudio; // force initial size set
+                h.wrapper.setTag(h);
+            } else {
+                h = (MediaHolder) convertView.getTag();
+            }
+
+            h.boundItem = v;
+            h.boundPos = position;
+
+            int thumbW = v.isAudio ? UiHelper.dp(MainActivity.this, 68) : UiHelper.dp(MainActivity.this, 114);
+            int thumbH = v.isAudio ? UiHelper.dp(MainActivity.this, 68) : UiHelper.dp(MainActivity.this, 70);
+            if (h.thumbBox.getLayoutParams() == null || h.wasAudio != v.isAudio) {
+                h.thumbBox.setLayoutParams(new LinearLayout.LayoutParams(thumbW, thumbH));
+                h.wasAudio = v.isAudio;
+            }
+            h.noteTv.setVisibility(v.isAudio ? View.VISIBLE : View.GONE);
+            ThumbnailLoader.load(MainActivity.this, v, h.iv);
+
+            h.durBadge.setText(VideoItem.formatDuration(v.durationMs));
+            h.titleTv.setText(v.title);
+
+            String res = v.getResolutionLabel();
+            if (res.isEmpty()) {
+                h.resBadge.setVisibility(View.GONE);
+            } else {
+                h.resBadge.setVisibility(View.VISIBLE);
+                h.resBadge.setText(res);
+            }
+            h.dlBadge.setVisibility(v.isInDownloadFolder() ? View.VISIBLE : View.GONE);
+
+            int savedMs = (!v.isAudio && v.durationMs > 0) ? settings.getSavedPosition(v.uriString) : 0;
+            if (savedMs > 2000 && savedMs < v.durationMs - 3000) {
+                h.resumeTrack.setVisibility(View.VISIBLE);
+                float ratio = Math.max(0.05f, Math.min(1f, savedMs / (float) v.durationMs));
+                h.resumeFill.setLayoutParams(new FrameLayout.LayoutParams(
+                        Math.max(1, Math.round(thumbW * ratio)),
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+                h.resumeBadge.setVisibility(View.VISIBLE);
+                h.resumeBadge.setText("Resume " + VideoItem.formatDuration(savedMs));
+            } else {
+                h.resumeTrack.setVisibility(View.GONE);
+                h.resumeBadge.setVisibility(View.GONE);
+            }
+
             String rel = MediaRepository.formatRelativeTime(Math.max(v.dateAddedSec, v.dateModifiedSec));
             String prefix = v.isAudio ? (v.artist + " • " + v.folderName) : v.folderName;
-            metaTv.setText(prefix + " • " + VideoItem.formatSize(v.sizeBytes)
+            h.metaTv.setText(prefix + " • " + VideoItem.formatSize(v.sizeBytes)
                     + (rel.isEmpty() ? "" : " • " + rel));
-            metaTv.setTextColor(UiHelper.TEXT_SECONDARY);
-            metaTv.setTextSize(11);
-            metaTv.setSingleLine(true);
-            LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            mLp.topMargin = UiHelper.dp(MainActivity.this, 4);
-            metaTv.setLayoutParams(mLp);
-            infoCol.addView(metaTv);
-            card.addView(infoCol);
-
-            TextView menuBtn = new TextView(MainActivity.this);
-            menuBtn.setText("⋮");
-            menuBtn.setTextColor(UiHelper.TEXT_SECONDARY);
-            menuBtn.setTextSize(20);
-            menuBtn.setGravity(Gravity.CENTER);
-            menuBtn.setPadding(UiHelper.dp(MainActivity.this, 10), UiHelper.dp(MainActivity.this, 8),
-                    UiHelper.dp(MainActivity.this, 6), UiHelper.dp(MainActivity.this, 8));
-            menuBtn.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View view) { showMediaMenu(v, currentMediaList(), position); }
-            });
-            card.addView(menuBtn);
-
-            card.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View view) { openPlayer(currentMediaList(), position); }
-            });
-            return wrapper;
+            return h.wrapper;
         }
 
-        private List<VideoItem> currentMediaList() {
-            List<VideoItem> list = new ArrayList<>();
-            for (Object o : displayRows) {
-                if (o instanceof VideoItem) list.add((VideoItem) o);
+        private class FolderHolder {
+            LinearLayout wrapper;
+            TextView icon;
+            TextView nameTv;
+            TextView pathTv;
+            TextView statsTv;
+            FolderItem boundFolder;
+        }
+
+        private View bindFolderRow(FolderItem f, View convertView) {
+            final FolderHolder h;
+            if (convertView == null || !(convertView.getTag() instanceof FolderHolder)) {
+                h = new FolderHolder();
+                LinearLayout card = new LinearLayout(MainActivity.this);
+                card.setOrientation(LinearLayout.HORIZONTAL);
+                card.setGravity(Gravity.CENTER_VERTICAL);
+                card.setBackground(UiHelper.borderedRectPx(
+                        MainActivity.this, UiHelper.BG_CARD, UiHelper.BORDER_SUBTLE, 1, 12));
+                int pad = UiHelper.dp(MainActivity.this, 12);
+                card.setPadding(pad, pad, pad, pad);
+
+                h.wrapper = new LinearLayout(MainActivity.this);
+                h.wrapper.setOrientation(LinearLayout.VERTICAL);
+                h.wrapper.setPadding(0, UiHelper.dp(MainActivity.this, 4), 0, UiHelper.dp(MainActivity.this, 4));
+                h.wrapper.addView(card);
+
+                h.icon = new TextView(MainActivity.this);
+                h.icon.setTextSize(22);
+                h.icon.setGravity(Gravity.CENTER);
+                h.icon.setBackground(UiHelper.roundRectPx(MainActivity.this, UiHelper.ACCENT_DIM, 10));
+                h.icon.setLayoutParams(new LinearLayout.LayoutParams(
+                        UiHelper.dp(MainActivity.this, 46), UiHelper.dp(MainActivity.this, 46)));
+                card.addView(h.icon);
+
+                LinearLayout col = new LinearLayout(MainActivity.this);
+                col.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                cLp.leftMargin = UiHelper.dp(MainActivity.this, 12);
+                col.setLayoutParams(cLp);
+
+                h.nameTv = new TextView(MainActivity.this);
+                h.nameTv.setTextColor(UiHelper.TEXT_PRIMARY);
+                h.nameTv.setTextSize(15);
+                h.nameTv.setTypeface(null, Typeface.BOLD);
+                h.nameTv.setSingleLine(true);
+                col.addView(h.nameTv);
+
+                h.pathTv = new TextView(MainActivity.this);
+                h.pathTv.setTextColor(UiHelper.TEXT_SECONDARY);
+                h.pathTv.setTextSize(11);
+                h.pathTv.setSingleLine(true);
+                col.addView(h.pathTv);
+
+                h.statsTv = new TextView(MainActivity.this);
+                h.statsTv.setTextColor(UiHelper.ACCENT);
+                h.statsTv.setTextSize(11);
+                LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                stLp.topMargin = UiHelper.dp(MainActivity.this, 3);
+                h.statsTv.setLayoutParams(stLp);
+                col.addView(h.statsTv);
+                card.addView(col);
+
+                TextView arrow = new TextView(MainActivity.this);
+                arrow.setText("›");
+                arrow.setTextColor(UiHelper.TEXT_SECONDARY);
+                arrow.setTextSize(22);
+                arrow.setPadding(UiHelper.dp(MainActivity.this, 8), 0, UiHelper.dp(MainActivity.this, 4), 0);
+                card.addView(arrow);
+
+                card.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (h.boundFolder == null) return;
+                        if (activeTab == TAB_MUSIC) openedMusicFolder = h.boundFolder;
+                        else openedFolder = h.boundFolder;
+                        rebuildSubHeader();
+                        rebuildVisibleRows();
+                    }
+                });
+                h.wrapper.setTag(h);
+            } else {
+                h = (FolderHolder) convertView.getTag();
             }
-            return list;
-        }
 
-        private View buildFolderRow(final FolderItem f) {
-            LinearLayout card = new LinearLayout(MainActivity.this);
-            card.setOrientation(LinearLayout.HORIZONTAL);
-            card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setBackground(UiHelper.borderedRectPx(
-                    MainActivity.this, UiHelper.BG_CARD, UiHelper.BORDER_SUBTLE, 1, 12));
-            int pad = UiHelper.dp(MainActivity.this, 12);
-            card.setPadding(pad, pad, pad, pad);
-
-            LinearLayout wrapper = new LinearLayout(MainActivity.this);
-            wrapper.setOrientation(LinearLayout.VERTICAL);
-            wrapper.setPadding(0, UiHelper.dp(MainActivity.this, 4), 0, UiHelper.dp(MainActivity.this, 4));
-            wrapper.addView(card);
-
-            TextView icon = new TextView(MainActivity.this);
-            icon.setText(activeTab == TAB_MUSIC ? "🎵" : "📁");
-            icon.setTextSize(22);
-            icon.setGravity(Gravity.CENTER);
-            icon.setBackground(UiHelper.roundRectPx(MainActivity.this, UiHelper.ACCENT_DIM, 10));
-            icon.setLayoutParams(new LinearLayout.LayoutParams(
-                    UiHelper.dp(MainActivity.this, 46), UiHelper.dp(MainActivity.this, 46)));
-            card.addView(icon);
-
-            LinearLayout col = new LinearLayout(MainActivity.this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            cLp.leftMargin = UiHelper.dp(MainActivity.this, 12);
-            col.setLayoutParams(cLp);
-
-            TextView nameTv = new TextView(MainActivity.this);
-            nameTv.setText(f.name);
-            nameTv.setTextColor(UiHelper.TEXT_PRIMARY);
-            nameTv.setTextSize(15);
-            nameTv.setTypeface(null, Typeface.BOLD);
-            nameTv.setSingleLine(true);
-            col.addView(nameTv);
-
-            TextView pathTv = new TextView(MainActivity.this);
-            pathTv.setText(f.path);
-            pathTv.setTextColor(UiHelper.TEXT_SECONDARY);
-            pathTv.setTextSize(11);
-            pathTv.setSingleLine(true);
-            col.addView(pathTv);
-
-            TextView statsTv = new TextView(MainActivity.this);
-            statsTv.setText(f.videos.size() + (activeTab == TAB_MUSIC ? " songs • " : " videos • ")
+            h.boundFolder = f;
+            h.icon.setText(activeTab == TAB_MUSIC ? "🎵" : "📁");
+            h.nameTv.setText(f.name);
+            h.pathTv.setText(f.path);
+            h.statsTv.setText(f.videos.size() + (activeTab == TAB_MUSIC ? " songs • " : " videos • ")
                     + VideoItem.formatSize(f.totalSizeBytes)
                     + " • " + MediaRepository.formatRelativeTime(f.latestDateSec));
-            statsTv.setTextColor(UiHelper.ACCENT);
-            statsTv.setTextSize(11);
-            LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            stLp.topMargin = UiHelper.dp(MainActivity.this, 3);
-            statsTv.setLayoutParams(stLp);
-            col.addView(statsTv);
-            card.addView(col);
-
-            TextView arrow = new TextView(MainActivity.this);
-            arrow.setText("›");
-            arrow.setTextColor(UiHelper.TEXT_SECONDARY);
-            arrow.setTextSize(22);
-            arrow.setPadding(UiHelper.dp(MainActivity.this, 8), 0, UiHelper.dp(MainActivity.this, 4), 0);
-            card.addView(arrow);
-
-            card.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (activeTab == TAB_MUSIC) openedMusicFolder = f;
-                    else openedFolder = f;
-                    rebuildSubHeader();
-                    rebuildVisibleRows();
-                }
-            });
-            return wrapper;
+            return h.wrapper;
         }
 
-        private View buildPlaylistRow(final PlaylistStore.Playlist p) {
-            LinearLayout card = new LinearLayout(MainActivity.this);
-            card.setOrientation(LinearLayout.HORIZONTAL);
-            card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setBackground(UiHelper.borderedRectPx(
-                    MainActivity.this, UiHelper.BG_CARD, UiHelper.BORDER_SUBTLE, 1, 12));
-            int pad = UiHelper.dp(MainActivity.this, 12);
-            card.setPadding(pad, pad, pad, pad);
+        private class PlaylistHolder {
+            LinearLayout wrapper;
+            TextView icon;
+            TextView nameTv;
+            TextView countTv;
+            PlaylistStore.Playlist boundPlaylist;
+        }
 
-            LinearLayout wrapper = new LinearLayout(MainActivity.this);
-            wrapper.setOrientation(LinearLayout.VERTICAL);
-            wrapper.setPadding(0, UiHelper.dp(MainActivity.this, 4), 0, UiHelper.dp(MainActivity.this, 4));
-            wrapper.addView(card);
+        private View bindPlaylistRow(PlaylistStore.Playlist p, View convertView) {
+            final PlaylistHolder h;
+            if (convertView == null || !(convertView.getTag() instanceof PlaylistHolder)) {
+                h = new PlaylistHolder();
+                LinearLayout card = new LinearLayout(MainActivity.this);
+                card.setOrientation(LinearLayout.HORIZONTAL);
+                card.setGravity(Gravity.CENTER_VERTICAL);
+                card.setBackground(UiHelper.borderedRectPx(
+                        MainActivity.this, UiHelper.BG_CARD, UiHelper.BORDER_SUBTLE, 1, 12));
+                int pad = UiHelper.dp(MainActivity.this, 12);
+                card.setPadding(pad, pad, pad, pad);
 
-            TextView icon = new TextView(MainActivity.this);
+                h.wrapper = new LinearLayout(MainActivity.this);
+                h.wrapper.setOrientation(LinearLayout.VERTICAL);
+                h.wrapper.setPadding(0, UiHelper.dp(MainActivity.this, 4), 0, UiHelper.dp(MainActivity.this, 4));
+                h.wrapper.addView(card);
+
+                h.icon = new TextView(MainActivity.this);
+                h.icon.setTextColor(UiHelper.PURPLE);
+                h.icon.setTextSize(20);
+                h.icon.setTypeface(null, Typeface.BOLD);
+                h.icon.setGravity(Gravity.CENTER);
+                h.icon.setBackground(UiHelper.roundRectPx(MainActivity.this, UiHelper.ACCENT_DIM, 10));
+                h.icon.setLayoutParams(new LinearLayout.LayoutParams(
+                        UiHelper.dp(MainActivity.this, 46), UiHelper.dp(MainActivity.this, 46)));
+                card.addView(h.icon);
+
+                LinearLayout col = new LinearLayout(MainActivity.this);
+                col.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                cLp.leftMargin = UiHelper.dp(MainActivity.this, 12);
+                col.setLayoutParams(cLp);
+
+                h.nameTv = new TextView(MainActivity.this);
+                h.nameTv.setTextColor(UiHelper.TEXT_PRIMARY);
+                h.nameTv.setTextSize(15);
+                h.nameTv.setTypeface(null, Typeface.BOLD);
+                col.addView(h.nameTv);
+
+                h.countTv = new TextView(MainActivity.this);
+                h.countTv.setTextColor(UiHelper.TEXT_SECONDARY);
+                h.countTv.setTextSize(12);
+                col.addView(h.countTv);
+                card.addView(col);
+
+                TextView menuBtn = new TextView(MainActivity.this);
+                menuBtn.setText("⋮");
+                menuBtn.setTextColor(UiHelper.TEXT_SECONDARY);
+                menuBtn.setTextSize(20);
+                menuBtn.setPadding(UiHelper.dp(MainActivity.this, 10), UiHelper.dp(MainActivity.this, 6),
+                        UiHelper.dp(MainActivity.this, 6), UiHelper.dp(MainActivity.this, 6));
+                menuBtn.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (h.boundPlaylist != null) showPlaylistMenu(h.boundPlaylist);
+                    }
+                });
+                card.addView(menuBtn);
+
+                card.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (h.boundPlaylist == null) return;
+                        openedPlaylist = h.boundPlaylist;
+                        rebuildSubHeader();
+                        rebuildVisibleRows();
+                    }
+                });
+                h.wrapper.setTag(h);
+            } else {
+                h = (PlaylistHolder) convertView.getTag();
+            }
+
+            h.boundPlaylist = p;
             String sym = "♫";
             if (PlaylistStore.ID_FAVOURITE.equals(p.id)) sym = "★";
             else if (PlaylistStore.ID_MOVIE.equals(p.id)) sym = "🎬";
             else if (PlaylistStore.ID_SHORT.equals(p.id)) sym = "⚡";
-            icon.setText(sym);
-            icon.setTextColor(UiHelper.PURPLE);
-            icon.setTextSize(20);
-            icon.setTypeface(null, Typeface.BOLD);
-            icon.setGravity(Gravity.CENTER);
-            icon.setBackground(UiHelper.roundRectPx(MainActivity.this, UiHelper.ACCENT_DIM, 10));
-            icon.setLayoutParams(new LinearLayout.LayoutParams(
-                    UiHelper.dp(MainActivity.this, 46), UiHelper.dp(MainActivity.this, 46)));
-            card.addView(icon);
-
-            LinearLayout col = new LinearLayout(MainActivity.this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            cLp.leftMargin = UiHelper.dp(MainActivity.this, 12);
-            col.setLayoutParams(cLp);
-
-            TextView nameTv = new TextView(MainActivity.this);
-            nameTv.setText(p.name);
-            nameTv.setTextColor(UiHelper.TEXT_PRIMARY);
-            nameTv.setTextSize(15);
-            nameTv.setTypeface(null, Typeface.BOLD);
-            col.addView(nameTv);
-
-            TextView countTv = new TextView(MainActivity.this);
+            h.icon.setText(sym);
+            h.nameTv.setText(p.name);
             String sub = (p.subtitle != null && !p.subtitle.isEmpty()) ? " • " + p.subtitle : "";
-            countTv.setText(getPlaylistMedia(p).size() + " items" + sub);
-            countTv.setTextColor(UiHelper.TEXT_SECONDARY);
-            countTv.setTextSize(12);
-            col.addView(countTv);
-            card.addView(col);
-
-            TextView menuBtn = new TextView(MainActivity.this);
-            menuBtn.setText("⋮");
-            menuBtn.setTextColor(UiHelper.TEXT_SECONDARY);
-            menuBtn.setTextSize(20);
-            menuBtn.setPadding(UiHelper.dp(MainActivity.this, 10), UiHelper.dp(MainActivity.this, 6),
-                    UiHelper.dp(MainActivity.this, 6), UiHelper.dp(MainActivity.this, 6));
-            menuBtn.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { showPlaylistMenu(p); }
-            });
-            card.addView(menuBtn);
-
-            card.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    openedPlaylist = p;
-                    rebuildSubHeader();
-                    rebuildVisibleRows();
-                }
-            });
-            return wrapper;
+            h.countTv.setText(getPlaylistMedia(p).size() + " items" + sub);
+            return h.wrapper;
         }
     }
 

@@ -14,7 +14,9 @@ import android.provider.MediaStore;
 import android.util.LruCache;
 import android.util.Size;
 import android.widget.ImageView;
-import java.util.concurrent.ExecutorService;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -23,23 +25,30 @@ import java.util.concurrent.TimeUnit;
  * Loads and caches video thumbnails and music album artwork asynchronously.
  */
 public class ThumbnailLoader {
-    private static final int MAX_CACHE_KB = 16 * 1024;
+    private static final int MAX_CACHE_KB = Math.max(16 * 1024,
+            Math.min(36 * 1024, (int) (Runtime.getRuntime().maxMemory() / 1024L / 8L)));
     private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(MAX_CACHE_KB) {
         @Override
         protected int sizeOf(String key, Bitmap value) {
             return value.getByteCount() / 1024;
         }
     };
+    private static final Set<String> NO_ART = Collections.synchronizedSet(new HashSet<String>());
     private static final ThreadPoolExecutor EXECUTOR = new ThreadPoolExecutor(
             3, 3, 10L, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>());
     static {
         EXECUTOR.allowCoreThreadTimeOut(true);
     }
     private static volatile boolean paused = false;
+    private static volatile boolean flinging = false;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     public static void setPaused(boolean p) {
         paused = p;
+    }
+
+    public static void setFlinging(boolean f) {
+        flinging = f;
     }
 
     public static void load(final Context context, final VideoItem item, final ImageView target) {
@@ -51,12 +60,12 @@ public class ThumbnailLoader {
             return;
         }
         target.setImageDrawable(null);
-        if (paused) return;
+        if (paused || flinging || NO_ART.contains(key)) return;
 
         EXECUTOR.execute(new Runnable() {
             @Override
             public void run() {
-                if (paused || !key.equals(target.getTag())) return;
+                if (paused || flinging || !key.equals(target.getTag())) return;
                 Bitmap bmp = item.isAudio
                         ? fetchAlbumArt(context.getApplicationContext(), item)
                         : fetchVideoBitmap(context.getApplicationContext(), item);
@@ -71,6 +80,9 @@ public class ThumbnailLoader {
                             }
                         }
                     });
+                } else {
+                    if (NO_ART.size() > 500) NO_ART.clear();
+                    NO_ART.add(key);
                 }
             }
         });
