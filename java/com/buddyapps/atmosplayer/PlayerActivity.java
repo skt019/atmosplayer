@@ -147,6 +147,9 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private TextView ffBtn;
     private TextView currentTimeTv;
     private TextView totalTimeTv;
+    private TextView musicCurrentTimeTv;
+    private TextView musicTotalTimeTv;
+    private MusicWaveSeekBarView musicWaveSeekBar;
     private TextView speedBtn;
     private TextView aspectBtn;
     private TextView enhanceBtn;
@@ -261,7 +264,10 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         public void onPrepared(int durationMs) {
             isPrepared = true;
             if (seekBar != null) seekBar.setMax(durationMs);
-            if (totalTimeTv != null) totalTimeTv.setText(VideoItem.formatDuration(durationMs));
+            String durStr = VideoItem.formatDuration(durationMs);
+            if (totalTimeTv != null) totalTimeTv.setText(durStr);
+            if (musicTotalTimeTv != null) musicTotalTimeTv.setText(durStr);
+            if (musicWaveSeekBar != null) musicWaveSeekBar.setProgress(0, durationMs);
             updateProgress();
             updatePlayPauseLabels();
         }
@@ -532,7 +538,10 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         updateSleepBtnLabel();
         int dur = svc.getDuration();
         if (seekBar != null && dur > 0) seekBar.setMax(dur);
-        if (totalTimeTv != null) totalTimeTv.setText(VideoItem.formatDuration(dur));
+        String durStr = VideoItem.formatDuration(dur);
+        if (totalTimeTv != null) totalTimeTv.setText(durStr);
+        if (musicTotalTimeTv != null) musicTotalTimeTv.setText(durStr);
+        if (musicWaveSeekBar != null) musicWaveSeekBar.setProgress(svc.getCurrentPosition(), dur);
         if (speedBtn != null) speedBtn.setText(SPEEDS[speedIndex] + "x");
         refreshHeaderState();
         updateModeVisibility();
@@ -634,11 +643,11 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         musicVirtualView.setLayoutParams(mvLp);
         musicCardView.addView(musicVirtualView);
 
-        // Bottom-docked info + visualizer + 3D Sound + Upper Transport icons stack
+        // Bottom-docked info + visualizer + 3D Sound + Wave Progress Bar + Upper Transport icons stack
         musicInfoDeck = new LinearLayout(this);
         musicInfoDeck.setOrientation(LinearLayout.VERTICAL);
         musicInfoDeck.setPadding(UiHelper.dp(this, 20), UiHelper.dp(this, 16),
-                UiHelper.dp(this, 20), UiHelper.dp(this, 82));
+                UiHelper.dp(this, 20), UiHelper.dp(this, 26));
         musicInfoDeck.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
@@ -793,6 +802,61 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         });
         upNextRow.addView(musicBgPlayBtn);
         musicInfoDeck.addView(upNextRow);
+
+        // Music Progress Bar with live Up & Down Virtual Effect (placed directly above Prev / Pause / Next)
+        LinearLayout musicProgressRow = new LinearLayout(this);
+        musicProgressRow.setOrientation(LinearLayout.HORIZONTAL);
+        musicProgressRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams mpRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mpRowLp.topMargin = UiHelper.dp(this, 14);
+        musicProgressRow.setLayoutParams(mpRowLp);
+
+        musicCurrentTimeTv = new TextView(this);
+        musicCurrentTimeTv.setText("0:00");
+        musicCurrentTimeTv.setTextColor(Color.WHITE);
+        musicCurrentTimeTv.setTextSize(11.5f);
+        musicCurrentTimeTv.setTypeface(null, Typeface.BOLD);
+        musicCurrentTimeTv.setMinWidth(UiHelper.dp(this, 36));
+        musicProgressRow.addView(musicCurrentTimeTv);
+
+        musicWaveSeekBar = new MusicWaveSeekBarView(this, new MusicWaveSeekBarView.SeekCb() {
+            @Override
+            public void onSeekPreview(int posMs) {
+                isSeeking = true;
+                String posStr = VideoItem.formatDuration(posMs);
+                if (musicCurrentTimeTv != null) musicCurrentTimeTv.setText(posStr);
+                if (currentTimeTv != null) currentTimeTv.setText(posStr);
+                String tot = musicTotalTimeTv != null ? musicTotalTimeTv.getText().toString() : "0:00";
+                showHud(posStr + " / " + tot);
+            }
+
+            @Override
+            public void onSeekCommit(int posMs) {
+                isSeeking = false;
+                if (isServiceAudioActive()) {
+                    MusicPlaybackService.getInstance().seekTo(posMs);
+                } else if (isPrepared && mediaPlayer != null) {
+                    mediaPlayer.seekTo(posMs);
+                }
+                updateProgress();
+            }
+        });
+        LinearLayout.LayoutParams mwLp = new LinearLayout.LayoutParams(
+                0, UiHelper.dp(this, 40), 1f);
+        mwLp.leftMargin = UiHelper.dp(this, 8);
+        mwLp.rightMargin = UiHelper.dp(this, 8);
+        musicWaveSeekBar.setLayoutParams(mwLp);
+        musicProgressRow.addView(musicWaveSeekBar);
+
+        musicTotalTimeTv = new TextView(this);
+        musicTotalTimeTv.setText("0:00");
+        musicTotalTimeTv.setTextColor(Color.parseColor("#CBD5E1"));
+        musicTotalTimeTv.setTextSize(11.5f);
+        musicTotalTimeTv.setGravity(Gravity.END);
+        musicTotalTimeTv.setMinWidth(UiHelper.dp(this, 36));
+        musicProgressRow.addView(musicTotalTimeTv);
+        musicInfoDeck.addView(musicProgressRow);
 
         // Upper Circular Icon Transport Deck for Music (YouTube Music / Spotify style)
         LinearLayout musicTransportRow = new LinearLayout(this);
@@ -1198,7 +1262,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                             left + UiHelper.dp(PlayerActivity.this, 20),
                             UiHelper.dp(PlayerActivity.this, 12),
                             right + UiHelper.dp(PlayerActivity.this, 20),
-                            bottom + UiHelper.dp(PlayerActivity.this, 82));
+                            bottom + UiHelper.dp(PlayerActivity.this, 24));
                 }
                 return insets;
             }
@@ -1456,8 +1520,13 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         } catch (Exception ignored) {}
         DolbyAudioEngine eng = activeAtmosEngine();
         String mode = DolbyAudioEngine.VIRTUAL_MODES[eng.getVirtualModeIndex()];
-        musicVirtualView.setState(playing, eng.isAtmosEnabled(), eng.isAtmos71Enabled(),
-                mode, eng.getSurroundStrength() / 1000f);
+        if (musicVirtualView != null) {
+            musicVirtualView.setState(playing, eng.isAtmosEnabled(), eng.isAtmos71Enabled(),
+                    mode, eng.getSurroundStrength() / 1000f);
+        }
+        if (musicWaveSeekBar != null) {
+            musicWaveSeekBar.setPlaying(playing);
+        }
     }
 
     private void toggle3dSound() {
@@ -2435,13 +2504,14 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         final boolean audio = isCurrentAudio();
         if (visible) {
             topBar.setVisibility(View.VISIBLE);
-            bottomBar.setVisibility(View.VISIBLE);
             topBar.animate().alpha(1f).setDuration(150).withEndAction(null).start();
-            bottomBar.animate().alpha(1f).setDuration(150).withEndAction(null).start();
             if (!audio) {
+                bottomBar.setVisibility(View.VISIBLE);
+                bottomBar.animate().alpha(1f).setDuration(150).withEndAction(null).start();
                 centerControls.setVisibility(View.VISIBLE);
                 centerControls.animate().alpha(1f).setDuration(150).withEndAction(null).start();
             } else {
+                bottomBar.setVisibility(View.GONE);
                 centerControls.setVisibility(View.GONE);
             }
         } else {
@@ -2469,8 +2539,17 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         if (activePrepared() && mp != null && !isSeeking) {
             try {
                 int pos = mp.getCurrentPosition();
+                int dur = Math.max(0, mp.getDuration());
                 seekBar.setProgress(pos);
-                currentTimeTv.setText(VideoItem.formatDuration(pos));
+                String posStr = VideoItem.formatDuration(pos);
+                currentTimeTv.setText(posStr);
+                if (musicCurrentTimeTv != null) musicCurrentTimeTv.setText(posStr);
+                if (musicTotalTimeTv != null && dur > 0) {
+                    musicTotalTimeTv.setText(VideoItem.formatDuration(dur));
+                }
+                if (musicWaveSeekBar != null) {
+                    musicWaveSeekBar.setProgress(pos, dur);
+                }
             } catch (Exception ignored) {}
         }
     }
@@ -2571,6 +2650,9 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         handler.removeCallbacks(hideSwipeOsdRunnable);
         if (musicVirtualView != null) {
             musicVirtualView.setState(false, false, false, "Auto 3D", 0f);
+        }
+        if (musicWaveSeekBar != null) {
+            musicWaveSeekBar.setPlaying(false);
         }
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         saveCurrentPosition();
@@ -2942,6 +3024,166 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             canvas.drawText(playing ? virtualMode.toUpperCase() : "PAUSED", cx, cy + dp(13f), labelPaint);
 
             if (playing && getVisibility() == View.VISIBLE) {
+                postInvalidateDelayed(33);
+            }
+        }
+    }
+
+    /**
+     * Music Progress SeekBar with live Up & Down animated virtual waveform bars
+     * across the played portion up to the current playback position.
+     */
+    private static final class MusicWaveSeekBarView extends View {
+        interface SeekCb {
+            void onSeekPreview(int posMs);
+            void onSeekCommit(int posMs);
+        }
+
+        private static final int BAR_COUNT = 46;
+        private final SeekCb cb;
+        private final float density;
+
+        private int durationMs = 0;
+        private int positionMs = 0;
+        private float fraction = 0f;
+        private boolean playing = false;
+        private boolean dragging = false;
+        private float phase = 0f;
+        private int lastW = -1;
+
+        private final Paint playedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint unplayedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF barRect = new RectF();
+
+        MusicWaveSeekBarView(Context ctx, SeekCb cb) {
+            super(ctx);
+            this.cb = cb;
+            this.density = ctx.getResources().getDisplayMetrics().density;
+            unplayedPaint.setColor(Color.argb(72, 203, 213, 225));
+            thumbHaloPaint.setColor(Color.argb(95, 34, 211, 238));
+            thumbPaint.setColor(Color.WHITE);
+        }
+
+        private float dp(float v) { return v * density; }
+
+        void setProgress(int posMs, int durMs) {
+            if (dragging) return;
+            this.durationMs = Math.max(0, durMs);
+            this.positionMs = Math.max(0, Math.min(this.durationMs, posMs));
+            this.fraction = this.durationMs > 0 ? (this.positionMs / (float) this.durationMs) : 0f;
+            invalidate();
+        }
+
+        void setPlaying(boolean isPlaying) {
+            boolean was = this.playing;
+            this.playing = isPlaying;
+            if (isPlaying && !was) {
+                postInvalidateOnAnimation();
+            } else {
+                invalidate();
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            int w = getWidth();
+            if (w <= 0 || durationMs <= 0) return true;
+            float padH = dp(6f);
+            float trackW = Math.max(1f, w - padH * 2f);
+            float f = Math.max(0f, Math.min(1f, (event.getX() - padH) / trackW));
+            int targetMs = Math.round(f * durationMs);
+
+            int act = event.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                dragging = true;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                fraction = f;
+                positionMs = targetMs;
+                if (cb != null) cb.onSeekPreview(targetMs);
+                invalidate();
+            } else if (act == MotionEvent.ACTION_MOVE) {
+                fraction = f;
+                positionMs = targetMs;
+                if (cb != null) cb.onSeekPreview(targetMs);
+                invalidate();
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                dragging = false;
+                fraction = f;
+                positionMs = targetMs;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                if (cb != null) cb.onSeekCommit(targetMs);
+                invalidate();
+            }
+            return true;
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            if (playing) {
+                phase = (phase + 0.085f) % 628.318f;
+            }
+
+            float padH = dp(6f);
+            float trackW = Math.max(1f, w - padH * 2f);
+            float cy = h * 0.5f;
+            float maxHalfH = h * 0.42f;
+            float minHalfH = dp(2.2f);
+
+            int iw = (int) w;
+            if (lastW != iw) {
+                lastW = iw;
+                playedPaint.setShader(new LinearGradient(
+                        padH, 0f, padH + trackW, 0f,
+                        new int[]{
+                                Color.parseColor("#22D3EE"),
+                                Color.parseColor("#818CF8"),
+                                Color.parseColor("#EC4899")
+                        },
+                        null, Shader.TileMode.CLAMP));
+            }
+
+            float slotW = trackW / BAR_COUNT;
+            float barW = Math.max(dp(2.2f), slotW * 0.56f);
+            float radius = barW * 0.5f;
+
+            for (int i = 0; i < BAR_COUNT; i++) {
+                float barFrac = (i + 0.5f) / BAR_COUNT;
+                float cxBar = padH + barFrac * trackW;
+                boolean played = (barFrac <= fraction);
+
+                float env = 0.28f + 0.34f * Math.abs((float) Math.sin(i * 0.65f))
+                        + 0.20f * Math.abs((float) Math.cos(i * 1.18f));
+
+                float amp;
+                if (played) {
+                    if (playing) {
+                        float osc = 0.5f + 0.5f * (float) (Math.sin(phase * 3.6f + i * 0.55f)
+                                * Math.cos(phase * 1.9f - i * 0.34f));
+                        amp = Math.max(0.22f, Math.min(1f, env * 0.55f + osc * 0.65f));
+                    } else {
+                        amp = Math.max(0.24f, Math.min(0.85f, env));
+                    }
+                } else {
+                    amp = 0.16f + 0.26f * env;
+                }
+
+                float halfH = Math.max(minHalfH, maxHalfH * amp);
+                barRect.set(cxBar - barW * 0.5f, cy - halfH, cxBar + barW * 0.5f, cy + halfH);
+                canvas.drawRoundRect(barRect, radius, radius, played ? playedPaint : unplayedPaint);
+            }
+
+            float thumbX = padH + fraction * trackW;
+            canvas.drawCircle(thumbX, cy, dp(8.5f), thumbHaloPaint);
+            canvas.drawCircle(thumbX, cy, dp(4.8f), thumbPaint);
+
+            if (playing && isAttachedToWindow() && getVisibility() == View.VISIBLE) {
                 postInvalidateDelayed(33);
             }
         }

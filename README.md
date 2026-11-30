@@ -7,7 +7,7 @@
 **iPlay** is a modern, lightweight Android video & music player featuring an integrated **Dolby Atmos 7.1** virtual surround audio engine with a live **7.1 Room Surround Visualizer**, **Music Player 3D Virtual Soundstage**, **Background Music Playback** with notification & lock-screen controls, **Video Enhance HD Studio**, **Direct GitHub Auto-Update**, customizable themes, and **Zero Background Battery Saver**.
 
 - **App Name:** `iPlay` (`com.buddyapps.atmosplayer`)
-- **Current Version:** `v3.8` (`versionCode 19`)
+- **Current Version:** `v3.9` (`versionCode 20`)
 - **Min SDK:** Android 8.0 (API 26) | **Target SDK:** API 36
 - **Developer:** Santosh Thakur (`skt019@gmail.com`)
 
@@ -16,7 +16,7 @@
 ## Download APK
 
 - **Latest Release:** [Releases Page](https://github.com/skt019/iPlay/releases/latest)
-- **Direct APK Download:** [iPlay-v3.8.apk](https://github.com/skt019/iPlay/releases/latest/download/iPlay-v3.8.apk)
+- **Direct APK Download:** [iPlay-v3.9.apk](https://github.com/skt019/iPlay/releases/latest/download/iPlay-v3.9.apk)
 
 ---
 
@@ -27,7 +27,7 @@
   - Live debounced search, sorting, scoped-storage media deletion, and live **Now-Playing Mini Bar** above navigation tabs.
 - **Full-Screen Video & Music Player (`PlayerActivity`):**
   - **Video Player:** YouTube-style UI with **Fit / Full (Stretch) / Crop / 16:9 / 4:3**, **Video Enhance HD Studio** (`HD Vivid`, `HDR Boost`, `Cinema Pro`, `Sports Crisp`, `Eye Care`, custom sliders), playback speed (`0.5x–2.0x`), subtitles, audio tracks, and custom frosted graphical **Volume & Brightness Swipe OSD**.
-  - **Music Player:** YouTube Music / Spotify-inspired UI with full-screen album art, **live 3D Virtual Soundstage Visualizer** while playing, animated equalizer bars, top-bar **Timer (`⏱`)** & **Queue (`☰`)**, **`🎧 3D Sound: ON/OFF`**, and **`▶ Bg Play: ON/OFF`**.
+  - **Music Player:** YouTube Music / Spotify-inspired UI with full-screen album art, **live 3D Virtual Soundstage Visualizer**, **Up & Down Virtual Waveform Progress Bar** above Play/Pause/Next, animated equalizer bars, top-bar **Timer (`⏱`)** & **Queue (`☰`)**, **`🎧 3D Sound: ON/OFF`**, and **`▶ Bg Play: ON/OFF`**.
 - **Dolby Atmos 7.1 Surround & Interactive Room Visualizer (`DolbyAudioEngine` + `DolbyDialogHelper`):**
   - Interactive **7.1 Surround Stage Graphic** showing a seated listener in the center surrounded by 7 directional speakers (`FL`, `FR`, `C`, `SL`, `SR`, `RL`, `RR`) + `LFE` Subwoofer emitting animated directional sound waves based on live speaker levels and Virtual Effect Mode (`Auto 3D`, `Binaural 7.1`, `Transaural Stage`).
   - Sound profiles (`Dynamic`, `Movie`, `Music`, `Cinema 7.1`, `Voice`, `Custom`), API 28+ `DynamicsProcessing` 3-band MBC & Limiter, 5-Band EQ, Deep Bass Boost, Crystal Clarity, Dialogue Clarity, Night Mode, and 3D Reverb.

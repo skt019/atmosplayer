@@ -143,8 +143,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 19;
-        String verName = "3.8";
+        int curCode = 20;
+        String verName = "3.9";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -180,9 +180,9 @@ public class MainActivity extends Activity {
         box.addView(hdr);
 
         String[] notes = {
-                "• New iPlay Prism Logo & Clean Music Player: Removed playback speed from Music Player and added a live 3D Virtual Soundstage Visualizer while music plays.",
-                "• Interactive 7.1 Surround Room Graphic: Dolby Atmos 7.1 Speaker Setup now shows a person seated in the center surrounded by 7 speakers + Subwoofer producing live directional sound waves.",
-                "• Direct GitHub Auto-Update (skt019/iPlay): Checks GitHub Releases automatically (with ON/OFF toggle in Settings) and pops up optional updates."
+                "• Music Wave Progress Bar: Progress seekbar moved directly above Prev / Play-Pause / Next with animated Up & Down virtual waveform bars across played audio.",
+                "• New Hollow Prism iPlay Logo: Updated app icon with crystalline prism Play triangle & glowing 'i' spark.",
+                "• 7.1 Surround Room Graphic & Direct GitHub Auto-Update (skt019/iPlay)."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
