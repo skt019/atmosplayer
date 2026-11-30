@@ -143,8 +143,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 22;
-        String verName = "4.1";
+        int curCode = 23;
+        String verName = "4.2";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -190,9 +190,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• New iPlay Emblem Everywhere: Added your glowing Play+i emblem across the app header, Settings, About & Update popups.",
-                "• Music Wave Progress Bar: Progress seekbar right above Prev / Play-Pause / Next with live Up & Down virtual waveform bars across played audio.",
-                "• 3D Virtual Soundstage, 7.1 Surround Room Graphic, Background Playback & GitHub Auto-Update (skt019/iPlay)."
+                "• Pop-up Video Player (PiP): Tap ⧉ or switch to another app while a video plays to shrink into a YouTube-style floating mini window with Prev / Play-Pause / Next controls.",
+                "• Seekbar Video Frame Preview: Dragging the video progress bar shows a live thumbnail frame preview + timestamp right above the timeline.",
+                "• Music Wave Seekbar, 3D Soundstage, 7.1 Surround Room Graphic, Background Playback & GitHub Auto-Update."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);

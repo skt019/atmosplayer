@@ -148,6 +148,11 @@ public class SettingsActivity extends Activity {
                 settings.isAutoPlayNext(), new SwitchCb() {
                     @Override public void onToggle(boolean on) { settings.setAutoPlayNext(on); }
                 });
+        addSwitchRow("Auto Pop-up Video (PiP)",
+                "Shrink playing video into a floating pop-up window when switching apps",
+                settings.isPipEnabled(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) { settings.setPipEnabled(on); }
+                });
 
         // 3. Audio, Music & Dolby Atmos
         addSectionHeader("Audio, Music & Dolby Atmos");

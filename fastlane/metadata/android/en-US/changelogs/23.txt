@@ -1,0 +1,3 @@
+• Pop-up Video Player (Picture-in-Picture): Tap ⧉ or switch to another app while watching a video to continue in a floating mini window with Prev / Play-Pause / Next controls
+• YouTube-style Seekbar Video Preview: Dragging the video timeline shows a live thumbnail frame preview + timestamp right above the seekbar
+• Includes Music 3D Wave Seekbar, 7.1 Surround Room Graphic, Background Music Playback & Direct GitHub Auto-Update

@@ -3,6 +3,10 @@ package com.buddyapps.atmosplayer;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.PendingIntent;
+import android.app.PictureInPictureParams;
+import android.app.RemoteAction;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -18,6 +22,7 @@ import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Insets;
 import android.graphics.LinearGradient;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -26,6 +31,7 @@ import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Icon;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaMetadataRetriever;
@@ -38,6 +44,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
+import android.util.Rational;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MenuItem;
@@ -46,6 +53,7 @@ import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
@@ -67,6 +75,9 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Fullscreen Video & Music player with Auto-Rotation, Audio Track switcher,
@@ -81,6 +92,11 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     public static final String EXTRA_START_INDEX = "start_index";
     public static final String EXTRA_RECONNECT_SERVICE = "reconnect_service";
     private static final int REQ_NOTIF_PERM = 4401;
+    private static final String ACTION_PIP_CONTROL = "com.buddyapps.atmosplayer.PIP_CONTROL";
+    private static final String EXTRA_PIP_CMD = "pip_cmd";
+    private static final int PIP_CMD_TOGGLE = 1;
+    private static final int PIP_CMD_PREV = 2;
+    private static final int PIP_CMD_NEXT = 3;
 
     private static final int ASPECT_FIT = 0;
     private static final int ASPECT_FULL_STRETCH = 1;
@@ -154,6 +170,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private TextView aspectBtn;
     private TextView enhanceBtn;
     private TextView subBtn;
+    private TextView pipBtn;
     private TextView sleepBtn;
     private TextView audioTrackBtn;
     private TextView repeatBtn;
@@ -163,8 +180,36 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private MusicVirtualEffectView musicVirtualView;
     private TextView gestureHudTv;
     private SwipeOsdView swipeOsdView;
+    private FrameLayout seekPreviewCard;
+    private ImageView seekPreviewIv;
+    private TextView seekPreviewTimeTv;
     private TextView unlockBtn;
     private SeekBar seekBar;
+
+    private final ExecutorService previewExecutor = Executors.newSingleThreadExecutor();
+    private final Object previewLock = new Object();
+    private MediaMetadataRetriever previewRetriever;
+    private String previewRetrieverUri = "";
+    private volatile int pendingPreviewMs = -1;
+    private final AtomicBoolean previewWorkerRunning = new AtomicBoolean(false);
+    private long lastPreviewFetchMs = 0L;
+    private int lastFetchedTargetMs = -1;
+    private boolean pipReceiverRegistered = false;
+
+    private final BroadcastReceiver pipReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !ACTION_PIP_CONTROL.equals(intent.getAction())) return;
+            int cmd = intent.getIntExtra(EXTRA_PIP_CMD, 0);
+            if (cmd == PIP_CMD_TOGGLE) {
+                togglePlayPause();
+            } else if (cmd == PIP_CMD_PREV) {
+                playPrev();
+            } else if (cmd == PIP_CMD_NEXT) {
+                playNext(true);
+            }
+        }
+    };
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
@@ -362,6 +407,12 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         boolean reconnected = parseIntent(getIntent());
         buildUi();
         applyConfiguredOrientation();
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(pipReceiver, new IntentFilter(ACTION_PIP_CONTROL), Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(pipReceiver, new IntentFilter(ACTION_PIP_CONTROL));
+        }
+        pipReceiverRegistered = true;
 
         if (queueUris.isEmpty()) {
             Toast.makeText(this, "No media provided", Toast.LENGTH_SHORT).show();
@@ -983,6 +1034,13 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         });
         topBar.addView(atmosBadgeTv);
 
+        pipBtn = makeTopAction("⧉");
+        pipBtn.setTextSize(16);
+        pipBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { enterVideoPipMode(); }
+        });
+        topBar.addView(pipBtn);
+
         sleepBtn = makeTopAction("⏱");
         sleepBtn.setSingleLine(true);
         sleepBtn.setOnClickListener(new View.OnClickListener() {
@@ -1080,6 +1138,54 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         swipeOsdView.setVisibility(View.GONE);
         rootLayout.addView(swipeOsdView);
 
+        // YouTube-style Video Frame Preview Card shown while dragging seekbar
+        seekPreviewCard = new FrameLayout(this);
+        seekPreviewCard.setBackground(UiHelper.borderedRectPx(
+                this, Color.parseColor("#0A0E19"), UiHelper.ACCENT, 2, 12));
+        seekPreviewCard.setElevation(UiHelper.dp(this, 10));
+        final float pvRadius = UiHelper.dp(this, 12);
+        seekPreviewCard.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), pvRadius);
+            }
+        });
+        seekPreviewCard.setClipToOutline(true);
+        FrameLayout.LayoutParams spcLp = new FrameLayout.LayoutParams(
+                UiHelper.dp(this, 164), UiHelper.dp(this, 96), Gravity.BOTTOM | Gravity.START);
+        spcLp.bottomMargin = UiHelper.dp(this, 104);
+        seekPreviewCard.setLayoutParams(spcLp);
+        seekPreviewCard.setVisibility(View.GONE);
+
+        seekPreviewIv = new ImageView(this);
+        seekPreviewIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        seekPreviewIv.setBackgroundColor(Color.parseColor("#0B101D"));
+        seekPreviewIv.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        seekPreviewCard.addView(seekPreviewIv);
+
+        View pvScrim = new View(this);
+        pvScrim.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{Color.argb(220, 4, 6, 12), Color.TRANSPARENT}));
+        FrameLayout.LayoutParams pvsLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 36), Gravity.BOTTOM);
+        pvScrim.setLayoutParams(pvsLp);
+        seekPreviewCard.addView(pvScrim);
+
+        seekPreviewTimeTv = new TextView(this);
+        seekPreviewTimeTv.setText("0:00");
+        seekPreviewTimeTv.setTextColor(Color.WHITE);
+        seekPreviewTimeTv.setTextSize(12);
+        seekPreviewTimeTv.setTypeface(null, Typeface.BOLD);
+        seekPreviewTimeTv.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 2),
+                UiHelper.dp(this, 8), UiHelper.dp(this, 4));
+        seekPreviewTimeTv.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        seekPreviewCard.addView(seekPreviewTimeTv);
+        rootLayout.addView(seekPreviewCard);
+
         // Bottom Bar (Seekbar + YouTube-style Full Display toggle + Quick Action Chips)
         bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
@@ -1113,17 +1219,26 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                 if (fromUser && activePrepared()) {
                     String posStr = VideoItem.formatDuration(progress);
                     currentTimeTv.setText(posStr);
-                    showHud(posStr + " / " + totalTimeTv.getText());
+                    if (!isCurrentAudio()) {
+                        showSeekPreview(sb, progress);
+                    } else {
+                        showHud(posStr + " / " + totalTimeTv.getText());
+                    }
                 }
             }
             @Override
             public void onStartTrackingTouch(SeekBar sb) {
                 isSeeking = true;
                 handler.removeCallbacks(hideControlsRunnable);
+                if (!isCurrentAudio() && activePrepared()) {
+                    gestureHudTv.setVisibility(View.GONE);
+                    showSeekPreview(sb, sb.getProgress());
+                }
             }
             @Override
             public void onStopTrackingTouch(SeekBar sb) {
                 isSeeking = false;
+                hideSeekPreview();
                 if (isServiceAudioActive()) {
                     MusicPlaybackService.getInstance().seekTo(sb.getProgress());
                 } else if (isPrepared && mediaPlayer != null) {
@@ -1579,11 +1694,13 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         videoTextureView.setVisibility(audio ? View.GONE : View.VISIBLE);
         musicCardView.setVisibility(audio ? View.VISIBLE : View.GONE);
         aspectBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
+        if (pipBtn != null) pipBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
         if (bottomActionRow != null) bottomActionRow.setVisibility(audio ? View.GONE : View.VISIBLE);
         if (audioTrackBtn != null) audioTrackBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
         if (enhanceBtn != null) enhanceBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
         if (subBtn != null) subBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
         if (audio) {
+            hideSeekPreview();
             setControlsVisible(true);
             centerControls.setVisibility(View.GONE);
             musicTitleTv.setText(queueTitles.get(currentIndex));
@@ -1664,6 +1781,9 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private void playAtIndex(int index) {
         if (queueUris.isEmpty()) return;
         saveCurrentPosition();
+        hideSeekPreview();
+        if (seekPreviewIv != null) seekPreviewIv.setImageDrawable(null);
+        lastFetchedTargetMs = -1;
         currentIndex = (index + queueUris.size()) % queueUris.size();
         refreshHeaderState();
         updateModeVisibility();
@@ -1899,12 +2019,13 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
 
         int outW;
         int outH;
-        if (aspectMode == ASPECT_FULL_STRETCH) {
+        boolean inPip = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode();
+        if (aspectMode == ASPECT_FULL_STRETCH && !inPip) {
             outW = containerW;
             outH = containerH;
         } else {
             float containerRatio = (float) containerW / (float) containerH;
-            if (aspectMode == ASPECT_CROP) {
+            if (aspectMode == ASPECT_CROP && !inPip) {
                 if (targetRatio > containerRatio) {
                     outH = containerH;
                     outW = Math.round(containerH * targetRatio);
@@ -1975,6 +2096,9 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             }
         }
         syncMusicVirtualView();
+        if (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode()) {
+            try { setPictureInPictureParams(buildPipParams(playing)); } catch (Throwable ignored) {}
+        }
     }
 
     private Bitmap loadAssetBitmap(String name, int sampleSize) {
@@ -2656,10 +2780,11 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         }
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         saveCurrentPosition();
+        boolean inPip = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode();
         boolean keepPlaying = !settings.isZeroBackgroundBattery()
                 && isCurrentAudio() && settings.isBackgroundAudio();
         MediaPlayer mp = activePlayer();
-        if (!keepPlaying && activePrepared() && mp != null) {
+        if (!inPip && !keepPlaying && activePrepared() && mp != null) {
             try {
                 if (mp.isPlaying()) mp.pause();
             } catch (Exception ignored) {}
@@ -2671,10 +2796,210 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     }
 
     @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (!isCurrentAudio()
+                && settings.isPipEnabled()
+                && !isScreenLocked
+                && isPrepared
+                && mediaPlayer != null
+                && mediaPlayer.isPlaying()
+                && overlayContainer.getVisibility() != View.VISIBLE) {
+            enterVideoPipMode();
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        if (isInPictureInPictureMode) {
+            handler.removeCallbacks(hideControlsRunnable);
+            topBar.setVisibility(View.GONE);
+            bottomBar.setVisibility(View.GONE);
+            centerControls.setVisibility(View.GONE);
+            gestureHudTv.setVisibility(View.GONE);
+            if (swipeOsdView != null) swipeOsdView.setVisibility(View.GONE);
+            hideSeekPreview();
+            if (unlockBtn != null) unlockBtn.setVisibility(View.GONE);
+            overlayContainer.setVisibility(View.GONE);
+            rootLayout.post(new Runnable() {
+                @Override public void run() { updateSurfaceSize(); }
+            });
+        } else {
+            rootLayout.post(new Runnable() {
+                @Override public void run() {
+                    updateSurfaceSize();
+                    if (!isCurrentAudio()) {
+                        setControlsVisible(true);
+                        scheduleHideControls();
+                    }
+                }
+            });
+        }
+    }
+
+    private void enterVideoPipMode() {
+        if (isCurrentAudio() || isFinishing()) return;
+        if (Build.VERSION.SDK_INT < 26
+                || !getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            Toast.makeText(this, "Pop-up (PiP) not supported on this device", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            boolean playing = isPrepared && mediaPlayer != null && mediaPlayer.isPlaying();
+            enterPictureInPictureMode(buildPipParams(playing));
+        } catch (Throwable t) {
+            Toast.makeText(this, "Enable Picture-in-Picture permission in system settings", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private PictureInPictureParams buildPipParams(boolean playing) {
+        int w = Math.max(1, videoWidth);
+        int h = Math.max(1, videoHeight);
+        float ratio = (float) w / (float) h;
+        if (ratio < 0.42f) {
+            w = 42;
+            h = 100;
+        } else if (ratio > 2.38f) {
+            w = 238;
+            h = 100;
+        }
+        ArrayList<RemoteAction> actions = new ArrayList<>();
+        actions.add(makePipAction(android.R.drawable.ic_media_previous, "Previous", PIP_CMD_PREV, 201));
+        actions.add(makePipAction(
+                playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
+                playing ? "Pause" : "Play", PIP_CMD_TOGGLE, 202));
+        actions.add(makePipAction(android.R.drawable.ic_media_next, "Next", PIP_CMD_NEXT, 203));
+        return new PictureInPictureParams.Builder()
+                .setAspectRatio(new Rational(w, h))
+                .setActions(actions)
+                .build();
+    }
+
+    private RemoteAction makePipAction(int iconRes, String title, int cmd, int reqCode) {
+        Intent i = new Intent(ACTION_PIP_CONTROL).setPackage(getPackageName());
+        i.putExtra(EXTRA_PIP_CMD, cmd);
+        PendingIntent pi = PendingIntent.getBroadcast(
+                this, reqCode, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return new RemoteAction(Icon.createWithResource(this, iconRes), title, title, pi);
+    }
+
+    private void showSeekPreview(SeekBar sb, int progressMs) {
+        if (seekPreviewCard == null || seekPreviewTimeTv == null || isCurrentAudio()) return;
+        seekPreviewTimeTv.setText(VideoItem.formatDuration(progressMs));
+
+        int cardW = UiHelper.dp(this, 164);
+        int[] sbLoc = new int[2];
+        int[] rootLoc = new int[2];
+        sb.getLocationInWindow(sbLoc);
+        rootLayout.getLocationInWindow(rootLoc);
+        int sbLeft = sbLoc[0] - rootLoc[0] + sb.getPaddingLeft();
+        int sbUsable = Math.max(1, sb.getWidth() - sb.getPaddingLeft() - sb.getPaddingRight());
+        float frac = sb.getMax() > 0 ? Math.max(0f, Math.min(1f, progressMs / (float) sb.getMax())) : 0f;
+        float thumbX = sbLeft + frac * sbUsable;
+        int margin = UiHelper.dp(this, 10);
+        int maxX = Math.max(margin, rootLayout.getWidth() - cardW - margin);
+        float x = Math.max(margin, Math.min(maxX, thumbX - cardW * 0.5f));
+
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) seekPreviewCard.getLayoutParams();
+        int desiredBottom = Math.max(UiHelper.dp(this, 94), bottomBar.getHeight() + UiHelper.dp(this, 8));
+        if (lp.bottomMargin != desiredBottom) {
+            lp.bottomMargin = desiredBottom;
+            seekPreviewCard.setLayoutParams(lp);
+        }
+        seekPreviewCard.setTranslationX(x);
+        if (seekPreviewCard.getVisibility() != View.VISIBLE) {
+            seekPreviewCard.setVisibility(View.VISIBLE);
+        }
+        requestVideoPreviewFrame(progressMs);
+    }
+
+    private void hideSeekPreview() {
+        pendingPreviewMs = -1;
+        if (seekPreviewCard != null && seekPreviewCard.getVisibility() == View.VISIBLE) {
+            seekPreviewCard.setVisibility(View.GONE);
+        }
+    }
+
+    private void requestVideoPreviewFrame(int targetMs) {
+        if (currentIndex < 0 || currentIndex >= queueUris.size() || isCurrentAudio()) return;
+        long now = System.currentTimeMillis();
+        pendingPreviewMs = targetMs;
+        if (previewWorkerRunning.get()) return;
+        if (now - lastPreviewFetchMs < 85 && Math.abs(targetMs - lastFetchedTargetMs) < 1200) return;
+
+        final String uriStr = queueUris.get(currentIndex);
+        previewWorkerRunning.set(true);
+        previewExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    while (!isFinishing() && isSeeking && pendingPreviewMs >= 0) {
+                        int reqMs = pendingPreviewMs;
+                        pendingPreviewMs = -1;
+                        Bitmap frame = null;
+                        synchronized (previewLock) {
+                            try {
+                                if (previewRetriever == null || !uriStr.equals(previewRetrieverUri)) {
+                                    if (previewRetriever != null) {
+                                        try { previewRetriever.release(); } catch (Throwable ignored) {}
+                                    }
+                                    previewRetriever = new MediaMetadataRetriever();
+                                    previewRetriever.setDataSource(PlayerActivity.this, Uri.parse(uriStr));
+                                    previewRetrieverUri = uriStr;
+                                }
+                                Bitmap raw = previewRetriever.getFrameAtTime(
+                                        reqMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                                if (raw != null) {
+                                    int tw = 320;
+                                    int th = Math.max(180, Math.round(raw.getHeight() * (tw / (float) Math.max(1, raw.getWidth()))));
+                                    frame = Bitmap.createScaledBitmap(raw, tw, th, true);
+                                    if (frame != raw) raw.recycle();
+                                }
+                            } catch (Throwable ignored) {}
+                        }
+                        lastPreviewFetchMs = System.currentTimeMillis();
+                        lastFetchedTargetMs = reqMs;
+                        if (frame != null) {
+                            final Bitmap showBmp = frame;
+                            handler.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (isSeeking && !isCurrentAudio() && seekPreviewIv != null) {
+                                        seekPreviewIv.setImageBitmap(showBmp);
+                                    }
+                                }
+                            });
+                        }
+                    }
+                } finally {
+                    previewWorkerRunning.set(false);
+                }
+            }
+        });
+    }
+
+    private void releasePreviewRetriever() {
+        synchronized (previewLock) {
+            if (previewRetriever != null) {
+                try { previewRetriever.release(); } catch (Throwable ignored) {}
+                previewRetriever = null;
+            }
+            previewRetrieverUri = "";
+        }
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
         boolean keepPlaying = !settings.isZeroBackgroundBattery()
                 && isCurrentAudio() && settings.isBackgroundAudio();
+        if (!keepPlaying && !isCurrentAudio() && isPrepared && mediaPlayer != null) {
+            try {
+                if (mediaPlayer.isPlaying()) mediaPlayer.pause();
+            } catch (Exception ignored) {}
+            updatePlayPauseLabels();
+        }
         if (!keepPlaying && !isServiceAudioActive()) {
             atmosEngine.releaseEffects();
         }
@@ -2684,6 +3009,12 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     protected void onDestroy() {
         saveCurrentPosition();
         handler.removeCallbacksAndMessages(null);
+        if (pipReceiverRegistered) {
+            try { unregisterReceiver(pipReceiver); } catch (Throwable ignored) {}
+            pipReceiverRegistered = false;
+        }
+        previewExecutor.shutdownNow();
+        releasePreviewRetriever();
         MusicPlaybackService.setListener(null);
         releasePlayer();
         boolean keepService = isCurrentAudio()

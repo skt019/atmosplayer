@@ -1,5 +1,5 @@
 build/
 *.apk
-!iPlay-v4.1.apk
+!iPlay-v4.2.apk
 *.idsig
 .DS_Store
