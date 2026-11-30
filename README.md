@@ -4,10 +4,16 @@
   <img src="icon.png" alt="iPlay Logo" width="140" />
 </p>
 
-**iPlay** is a modern, lightweight Android video & music player featuring an integrated **Dolby Atmos 7.1** virtual surround audio engine with a live **7.1 Room Surround Visualizer**, **Music Player 3D Virtual Soundstage**, **Background Music Playback** with notification & lock-screen controls, **Video Enhance HD Studio**, **Direct GitHub Auto-Update**, customizable themes, and **Zero Background Battery Saver**.
+<p align="center">
+  <strong>No Track • No Ads • 100% Free &amp; Open Source Android Video &amp; Music Player</strong><br/>
+  Dolby Atmos 7.1 Surround • 🔒 4-Digit PIN Private Vault • Pop-up PiP Video • Seekbar Frame Preview • 3D Wave Music Player
+</p>
+
+**iPlay** is a fast, lightweight, privacy-first (**No Tracking • No Ads**) Android HD video & music player featuring a **PIN-Locked 🔒 Private Video Vault**, YouTube-style **Pop-up Floating Mini Video (PiP)**, live **Seekbar Frame Preview**, an integrated **Dolby Atmos 7.1** virtual surround audio engine with a live **7.1 Room Surround Visualizer**, **Music Player 3D Virtual Soundstage**, **Background Music Playback** with notification & lock-screen controls, **Video Enhance HD Studio**, **Direct GitHub Auto-Update**, 12 themes, and **Zero Background Battery Saver**.
 
 - **App Name:** `iPlay` (`com.buddyapps.atmosplayer`)
 - **Current Version:** `v4.4` (`versionCode 25`)
+- **Privacy Guarantee:** **No Track • No Ads • Offline-First • Open Source (MIT)**
 - **Min SDK:** Android 8.0 (API 26) | **Target SDK:** API 36
 - **Developer:** Santosh Thakur (`skt019@gmail.com`)
 
@@ -29,6 +35,8 @@
 
 ## Key Features
 
+- **Privacy & Simplicity (`No Track • No Ads`):**
+  - 100% free & open source (MIT). **Zero tracking, zero analytics, zero ads, and offline-first playback**—only optional GitHub Release update checking controlled in Settings.
 - **Media Library Hub (`MainActivity`):**
   - Tabs for **Recent** (All, Downloads, 7 Days, Today), **Folders**, **Music**, **Playlists** (Smart + Custom + **🔒 Private 4-Digit PIN Vault**), and **All Videos**.
   - **🔒 Private Vault:** Lock private videos inside `🔒 Private` behind a 4-digit PIN—moved videos are stored internally so they stay hidden from phone Gallery, File Managers & public tabs, and can be restored anytime.
