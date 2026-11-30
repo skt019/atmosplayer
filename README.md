@@ -35,3 +35,15 @@
   - Keeps music playing seamlessly when exiting or minimizing the app (`Back`, `Home`, app switch, or screen off) via a `mediaPlayback` foreground service + `MediaSession` notification & lock-screen controls.
 - **Direct GitHub Auto-Update (`UpdateChecker` + `ApkFileProvider`):**
   - Automatically checks GitHub Releases (`skt019/iPlay`) on startup (with **Auto Update Check ON/OFF** toggle & manual **Check for Updates Now** in Settings), displays a release popup with **Update Now** / **Not Now**, and downloads & installs the APK directly from GitHub.
+
+---
+
+## Screenshots
+
+| Library & Playlists | Movie Collection | Music Player (3D Virtual Effect & Wave Bar) |
+| :---: | :---: | :---: |
+| <img src="screenshots/01-library-playlists.jpg" width="230" alt="iPlay Playlists" /> | <img src="screenshots/02-movie-playlist.jpg" width="230" alt="iPlay Movie List" /> | <img src="screenshots/03-music-player-3d.jpg" width="230" alt="iPlay Music Player" /> |
+
+| Fullscreen Video Player | Dolby Atmos 7.1 Surround Room | iPlay Settings |
+| :---: | :---: | :---: |
+| <img src="screenshots/04-video-player.jpg" width="320" alt="iPlay Video Player" /> | <img src="screenshots/05-dolby-7-1-surround.jpg" width="230" alt="Dolby Atmos 7.1 Speaker Setup" /> | <img src="screenshots/06-settings.jpg" width="230" alt="iPlay Settings" /> |
