@@ -143,8 +143,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 21;
-        String verName = "4.0";
+        int curCode = 22;
+        String verName = "4.1";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -172,17 +172,27 @@ public class MainActivity extends Activity {
         badge.setLayoutParams(bLp);
         box.addView(badge);
 
+        LinearLayout hdrRow = new LinearLayout(this);
+        hdrRow.setOrientation(LinearLayout.HORIZONTAL);
+        hdrRow.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView hdrLogo = UiHelper.makeAppLogoView(this, 30);
+        LinearLayout.LayoutParams hlLp = (LinearLayout.LayoutParams) hdrLogo.getLayoutParams();
+        hlLp.rightMargin = UiHelper.dp(this, 10);
+        hdrLogo.setLayoutParams(hlLp);
+        hdrRow.addView(hdrLogo);
+
         TextView hdr = new TextView(this);
         hdr.setText("What's New in iPlay v" + verName);
         hdr.setTextColor(UiHelper.TEXT_PRIMARY);
         hdr.setTextSize(17);
         hdr.setTypeface(null, Typeface.BOLD);
-        box.addView(hdr);
+        hdrRow.addView(hdr);
+        box.addView(hdrRow);
 
         String[] notes = {
-                "• New Signature iPlay App Logo: Applied your frosted neon prism iPlay launcher icon.",
-                "• Music Wave Progress Bar: Progress seekbar moved directly above Prev / Play-Pause / Next with animated Up & Down virtual waveform bars across played audio.",
-                "• Live 3D Virtual Soundstage, 7.1 Surround Room Graphic, Background Playback & GitHub Auto-Update (skt019/iPlay)."
+                "• New iPlay Emblem Everywhere: Added your glowing Play+i emblem across the app header, Settings, About & Update popups.",
+                "• Music Wave Progress Bar: Progress seekbar right above Prev / Play-Pause / Next with live Up & Down virtual waveform bars across played audio.",
+                "• 3D Virtual Soundstage, 7.1 Surround Room Graphic, Background Playback & GitHub Auto-Update (skt019/iPlay)."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -314,8 +324,14 @@ public class MainActivity extends Activity {
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setBackgroundColor(UiHelper.BG_NAV);
-        topBar.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 32),
+        topBar.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 32),
                 UiHelper.dp(this, 8), UiHelper.dp(this, 10));
+
+        ImageView topLogoIv = UiHelper.makeAppLogoView(this, 36);
+        LinearLayout.LayoutParams tlLp = (LinearLayout.LayoutParams) topLogoIv.getLayoutParams();
+        tlLp.rightMargin = UiHelper.dp(this, 10);
+        topLogoIv.setLayoutParams(tlLp);
+        topBar.addView(topLogoIv);
 
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
@@ -542,15 +558,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        TextView miniIcon = new TextView(this);
-        miniIcon.setText("♫");
-        miniIcon.setTextSize(16);
-        miniIcon.setTypeface(null, Typeface.BOLD);
-        miniIcon.setTextColor(UiHelper.isLightTheme(this) ? Color.WHITE : UiHelper.BG_DARK);
-        miniIcon.setGravity(Gravity.CENTER);
-        miniIcon.setBackground(UiHelper.roundRectPx(this, UiHelper.ACCENT, 8));
-        miniIcon.setLayoutParams(new LinearLayout.LayoutParams(
-                UiHelper.dp(this, 34), UiHelper.dp(this, 34)));
+        ImageView miniIcon = UiHelper.makeAppLogoView(this, 34);
         miniPlayerBar.addView(miniIcon);
 
         LinearLayout miniTextCol = new LinearLayout(this);
@@ -733,12 +741,22 @@ public class MainActivity extends Activity {
         aboutBox.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 7),
                 UiHelper.dp(this, 14), UiHelper.dp(this, 4));
 
+        LinearLayout verRow = new LinearLayout(this);
+        verRow.setOrientation(LinearLayout.HORIZONTAL);
+        verRow.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView menuLogoIv = UiHelper.makeAppLogoView(this, 22);
+        LinearLayout.LayoutParams mlLp = (LinearLayout.LayoutParams) menuLogoIv.getLayoutParams();
+        mlLp.rightMargin = UiHelper.dp(this, 7);
+        menuLogoIv.setLayoutParams(mlLp);
+        verRow.addView(menuLogoIv);
+
         TextView verTv = new TextView(this);
         verTv.setText("iPlay v" + UpdateChecker.getInstalledVersionName(this));
-        verTv.setTextSize(9.5f);
+        verTv.setTextSize(10.5f);
         verTv.setTypeface(null, Typeface.BOLD);
-        verTv.setTextColor(UiHelper.TEXT_SECONDARY);
-        aboutBox.addView(verTv);
+        verTv.setTextColor(UiHelper.TEXT_PRIMARY);
+        verRow.addView(verTv);
+        aboutBox.addView(verRow);
 
         TextView devTv = new TextView(this);
         devTv.setText("Developer: Santosh Thakur");

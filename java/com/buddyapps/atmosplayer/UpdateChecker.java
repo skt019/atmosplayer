@@ -204,12 +204,22 @@ public final class UpdateChecker {
         badge.setLayoutParams(bLp);
         card.addView(badge);
 
+        LinearLayout hdrRow = new LinearLayout(activity);
+        hdrRow.setOrientation(LinearLayout.HORIZONTAL);
+        hdrRow.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.ImageView logoIv = UiHelper.makeAppLogoView(activity, 30);
+        LinearLayout.LayoutParams lgLp = (LinearLayout.LayoutParams) logoIv.getLayoutParams();
+        lgLp.rightMargin = UiHelper.dp(activity, 10);
+        logoIv.setLayoutParams(lgLp);
+        hdrRow.addView(logoIv);
+
         TextView hdr = new TextView(activity);
         hdr.setText("iPlay v" + info.versionName + " Available");
         hdr.setTextColor(UiHelper.TEXT_PRIMARY);
         hdr.setTextSize(17);
         hdr.setTypeface(null, Typeface.BOLD);
-        card.addView(hdr);
+        hdrRow.addView(hdr);
+        card.addView(hdrRow);
 
         String sizeStr = info.sizeBytes > 0
                 ? String.format("%.1f MB", info.sizeBytes / (1024f * 1024f))
@@ -324,12 +334,22 @@ public final class UpdateChecker {
         int pad = UiHelper.dp(activity, 18);
         box.setPadding(pad, pad, pad, pad);
 
+        LinearLayout dlHdrRow = new LinearLayout(activity);
+        dlHdrRow.setOrientation(LinearLayout.HORIZONTAL);
+        dlHdrRow.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.ImageView dlLogoIv = UiHelper.makeAppLogoView(activity, 26);
+        LinearLayout.LayoutParams dlLp = (LinearLayout.LayoutParams) dlLogoIv.getLayoutParams();
+        dlLp.rightMargin = UiHelper.dp(activity, 10);
+        dlLogoIv.setLayoutParams(dlLp);
+        dlHdrRow.addView(dlLogoIv);
+
         final TextView titleTv = new TextView(activity);
         titleTv.setText("Downloading iPlay v" + info.versionName + "…");
         titleTv.setTextColor(UiHelper.TEXT_PRIMARY);
         titleTv.setTextSize(15);
         titleTv.setTypeface(null, Typeface.BOLD);
-        box.addView(titleTv);
+        dlHdrRow.addView(titleTv);
+        box.addView(dlHdrRow);
 
         final ProgressBar pb = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         pb.setMax(100);

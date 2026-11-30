@@ -797,6 +797,11 @@ public class MusicPlaybackService extends Service {
 
         if (cachedArtIndex == currentIndex && cachedArtBitmap != null && !cachedArtBitmap.isRecycled()) {
             nb.setLargeIcon(cachedArtBitmap);
+        } else {
+            try {
+                Bitmap logo = BitmapFactory.decodeResource(getResources(), R.drawable.ic_launcher);
+                if (logo != null) nb.setLargeIcon(logo);
+            } catch (Throwable ignored) {}
         }
         if (mediaSession != null) {
             nb.setStyle(new Notification.MediaStyle()

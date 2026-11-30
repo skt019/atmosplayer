@@ -4,15 +4,18 @@ import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Outline;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -312,5 +315,23 @@ public class UiHelper {
             }
         });
         rootView.requestApplyInsets();
+    }
+
+    /** Creates a rounded iPlay logo ImageView for headers, dialogs, and about footers. */
+    public static ImageView makeAppLogoView(Context ctx, int sizeDp) {
+        final int px = dp(ctx, sizeDp);
+        final float radius = dp(ctx, Math.max(4, Math.round(sizeDp * 0.22f)));
+        ImageView iv = new ImageView(ctx);
+        iv.setImageResource(R.drawable.ic_launcher);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(px, px));
+        iv.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        });
+        iv.setClipToOutline(true);
+        return iv;
     }
 }

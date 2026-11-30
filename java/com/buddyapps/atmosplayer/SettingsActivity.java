@@ -72,8 +72,14 @@ public class SettingsActivity extends Activity {
         });
         topBar.addView(backBtn);
 
+        android.widget.ImageView setLogoIv = UiHelper.makeAppLogoView(this, 26);
+        LinearLayout.LayoutParams slLp = (LinearLayout.LayoutParams) setLogoIv.getLayoutParams();
+        slLp.rightMargin = UiHelper.dp(this, 9);
+        setLogoIv.setLayoutParams(slLp);
+        topBar.addView(setLogoIv);
+
         TextView titleTv = new TextView(this);
-        titleTv.setText("⚙ Player Settings");
+        titleTv.setText("iPlay Settings");
         titleTv.setTextSize(19);
         titleTv.setTypeface(null, Typeface.BOLD);
         titleTv.setTextColor(UiHelper.TEXT_PRIMARY);
@@ -325,12 +331,27 @@ public class SettingsActivity extends Activity {
         fLp.bottomMargin = UiHelper.dp(this, 8);
         footer.setLayoutParams(fLp);
 
+        LinearLayout devRow = new LinearLayout(this);
+        devRow.setOrientation(LinearLayout.HORIZONTAL);
+        devRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams drLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        drLp.bottomMargin = UiHelper.dp(this, 4);
+        devRow.setLayoutParams(drLp);
+
+        android.widget.ImageView footLogoIv = UiHelper.makeAppLogoView(this, 22);
+        LinearLayout.LayoutParams flLp = (LinearLayout.LayoutParams) footLogoIv.getLayoutParams();
+        flLp.rightMargin = UiHelper.dp(this, 7);
+        footLogoIv.setLayoutParams(flLp);
+        devRow.addView(footLogoIv);
+
         TextView devTv = new TextView(this);
         devTv.setText("iPlay v" + UpdateChecker.getInstalledVersionName(this) + "  •  Developer: Santosh Thakur");
-        devTv.setTextSize(10);
+        devTv.setTextSize(10.5f);
+        devTv.setTypeface(null, Typeface.BOLD);
         devTv.setTextColor(UiHelper.TEXT_SECONDARY);
-        devTv.setGravity(Gravity.CENTER);
-        footer.addView(devTv);
+        devRow.addView(devTv);
+        footer.addView(devRow);
 
         TextView contactTv = new TextView(this);
         contactTv.setText("Contact Us: skt019@gmail.com");
