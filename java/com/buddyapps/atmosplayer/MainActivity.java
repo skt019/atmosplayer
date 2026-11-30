@@ -143,8 +143,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 20;
-        String verName = "3.9";
+        int curCode = 21;
+        String verName = "4.0";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -180,9 +180,9 @@ public class MainActivity extends Activity {
         box.addView(hdr);
 
         String[] notes = {
+                "• New Signature iPlay App Logo: Applied your frosted neon prism iPlay launcher icon.",
                 "• Music Wave Progress Bar: Progress seekbar moved directly above Prev / Play-Pause / Next with animated Up & Down virtual waveform bars across played audio.",
-                "• New Hollow Prism iPlay Logo: Updated app icon with crystalline prism Play triangle & glowing 'i' spark.",
-                "• 7.1 Surround Room Graphic & Direct GitHub Auto-Update (skt019/iPlay)."
+                "• Live 3D Virtual Soundstage, 7.1 Surround Room Graphic, Background Playback & GitHub Auto-Update (skt019/iPlay)."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
