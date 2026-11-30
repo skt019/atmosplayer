@@ -11,13 +11,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="true"
         android:hardwareAccelerated="true"
         android:resizeableActivity="true"
-        android:icon="@drawable/ic_launcher"
-        android:label="AtmosPlay"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="Iplay"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <meta-data
@@ -60,6 +63,12 @@
             android:name=".MusicPlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <provider
+            android:name=".ApkFileProvider"
+            android:authorities="com.buddyapps.atmosplayer.apkprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
     </application>
 </manifest>

@@ -295,6 +295,26 @@ public class SettingsActivity extends Activity {
                     }
                 });
 
+        // 6. App Updates (Direct GitHub Releases)
+        addSectionHeader("App Updates (GitHub)");
+        addSwitchRow("Auto Update Check (GitHub)",
+                "Automatically check skt019/atmosplayer on GitHub and show update popup when a new APK is published",
+                settings.isAutoUpdateEnabled(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) {
+                        settings.setAutoUpdateEnabled(on);
+                        Toast.makeText(SettingsActivity.this,
+                                on ? "Auto Update Enabled" : "Auto Update Turned Off",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                });
+        addActionRow("Check for Updates Now",
+                "Installed: v" + UpdateChecker.getInstalledVersionName(this) + " • Direct GitHub APK update",
+                new Runnable() {
+                    @Override public void run() {
+                        UpdateChecker.checkForUpdates(SettingsActivity.this, true);
+                    }
+                });
+
         // Compact small-text Developer & Contact Us footer
         LinearLayout footer = new LinearLayout(this);
         footer.setOrientation(LinearLayout.VERTICAL);
@@ -306,7 +326,7 @@ public class SettingsActivity extends Activity {
         footer.setLayoutParams(fLp);
 
         TextView devTv = new TextView(this);
-        devTv.setText("AtmosPlay v3.6  •  Developer: Santosh Thakur");
+        devTv.setText("Iplay v" + UpdateChecker.getInstalledVersionName(this) + "  •  Developer: Santosh Thakur");
         devTv.setTextSize(10);
         devTv.setTextColor(UiHelper.TEXT_SECONDARY);
         devTv.setGravity(Gravity.CENTER);
@@ -329,7 +349,7 @@ public class SettingsActivity extends Activity {
         try {
             Intent email = new Intent(Intent.ACTION_SENDTO);
             email.setData(Uri.parse("mailto:skt019@gmail.com"));
-            email.putExtra(Intent.EXTRA_SUBJECT, "AtmosPlay Feedback");
+            email.putExtra(Intent.EXTRA_SUBJECT, "Iplay Feedback");
             startActivity(email);
         } catch (Throwable t) {
             ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);

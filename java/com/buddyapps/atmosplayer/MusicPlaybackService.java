@@ -321,7 +321,7 @@ public class MusicPlaybackService extends Service {
     }
 
     private void initMediaSession() {
-        mediaSession = new MediaSession(this, "AtmosPlayMusic");
+        mediaSession = new MediaSession(this, "IplayMusic");
         mediaSession.setCallback(new MediaSession.Callback() {
             @Override
             public void onPlay() {
@@ -402,7 +402,7 @@ public class MusicPlaybackService extends Service {
 
     public String getCurrentArtist() {
         return (currentIndex >= 0 && currentIndex < queueArtists.size())
-                ? queueArtists.get(currentIndex) : "AtmosPlay";
+                ? queueArtists.get(currentIndex) : "Iplay";
     }
 
     public boolean isPlaying() {

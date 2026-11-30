@@ -129,6 +129,9 @@ public class SettingsStore {
     public boolean isAllowMediaDelete() { return prefs.getBoolean("allow_media_delete", true); }
     public void setAllowMediaDelete(boolean b) { prefs.edit().putBoolean("allow_media_delete", b).apply(); }
 
+    public boolean isAutoUpdateEnabled() { return prefs.getBoolean("auto_update_enabled", true); }
+    public void setAutoUpdateEnabled(boolean b) { prefs.edit().putBoolean("auto_update_enabled", b).apply(); }
+
     public int getLastSeenVersionCode() { return prefs.getInt("last_seen_version_code", 0); }
     public void setLastSeenVersionCode(int code) { prefs.edit().putInt("last_seen_version_code", code).apply(); }
 

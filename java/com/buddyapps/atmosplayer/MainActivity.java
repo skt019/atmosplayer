@@ -134,14 +134,17 @@ public class MainActivity extends Activity {
         buildUi();
         UiHelper.enableFullDisplayWindow(this);
         rootLayout.post(new Runnable() {
-            @Override public void run() { checkAndShowWhatsNew(false); }
+            @Override public void run() {
+                checkAndShowWhatsNew(false);
+                UpdateChecker.autoCheckOnLaunch(MainActivity.this);
+            }
         });
         checkPermissionsAndLoad();
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 17;
-        String verName = "3.6";
+        int curCode = 18;
+        String verName = "3.7";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -170,16 +173,16 @@ public class MainActivity extends Activity {
         box.addView(badge);
 
         TextView hdr = new TextView(this);
-        hdr.setText("What's New in AtmosPlay v" + verName);
+        hdr.setText("What's New in Iplay v" + verName);
         hdr.setTextColor(UiHelper.TEXT_PRIMARY);
         hdr.setTextSize(17);
         hdr.setTypeface(null, Typeface.BOLD);
         box.addView(hdr);
 
         String[] notes = {
-                "• Background Music Playback (Foreground Service): Music now keeps playing even if you exit the app (Back, Home, or Screen Off), with Notification & Lock-Screen Prev/Play-Pause/Next/Close controls.",
-                "• 1-Tap Bg Play Toggle & Now-Playing Mini Bar: Toggle '▶ Bg Play: ON/OFF' right in the Music Player, plus a live mini-player bar above the library tabs.",
-                "• Music Top Controls & Video Graphical OSD: Top-bar Sleep Timer & Queue in Music mode, plus frosted vertical Volume & Brightness graphics in Video mode."
+                "• Rebranded as Iplay: Sleek new Iplay prism logo & refreshed app identity.",
+                "• Direct GitHub Auto-Update: Automatically checks skt019/atmosplayer on GitHub Releases (with ON/OFF toggle in Settings) and shows an optional Update popup whenever a new APK is published.",
+                "• Background Music Playback & Sleek OSD: Music continues playing cleanly outside the app with notification & lock-screen controls, plus graphical Volume & Brightness swipe meters."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -320,7 +323,7 @@ public class MainActivity extends Activity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView appTitle = new TextView(this);
-        appTitle.setText("AtmosPlay");
+        appTitle.setText("Iplay");
         appTitle.setTextSize(20);
         appTitle.setTypeface(null, Typeface.BOLD);
         appTitle.setTextColor(UiHelper.TEXT_PRIMARY);
@@ -716,6 +719,12 @@ public class MainActivity extends Activity {
                 checkAndShowWhatsNew(true);
             }
         });
+        addMenuRow(card, "⬆ Check for Updates", new Runnable() {
+            @Override public void run() {
+                popup.dismiss();
+                UpdateChecker.checkForUpdates(MainActivity.this, true);
+            }
+        });
 
         card.addView(UiHelper.makeDivider(this));
 
@@ -725,7 +734,7 @@ public class MainActivity extends Activity {
                 UiHelper.dp(this, 14), UiHelper.dp(this, 4));
 
         TextView verTv = new TextView(this);
-        verTv.setText("AtmosPlay v3.6");
+        verTv.setText("Iplay v" + UpdateChecker.getInstalledVersionName(this));
         verTv.setTextSize(9.5f);
         verTv.setTypeface(null, Typeface.BOLD);
         verTv.setTextColor(UiHelper.TEXT_SECONDARY);
@@ -771,7 +780,7 @@ public class MainActivity extends Activity {
         try {
             Intent email = new Intent(Intent.ACTION_SENDTO);
             email.setData(android.net.Uri.parse("mailto:skt019@gmail.com"));
-            email.putExtra(Intent.EXTRA_SUBJECT, "AtmosPlay Feedback");
+            email.putExtra(Intent.EXTRA_SUBJECT, "Iplay Feedback");
             startActivity(email);
         } catch (Throwable t) {
             android.content.ClipboardManager cm =
