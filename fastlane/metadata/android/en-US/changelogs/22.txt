@@ -1,0 +1,6 @@
+• New clean iPlay frosted prism emblem across launcher, headers, About, Settings & Update popups
+• Music Progress Bar moved above Prev / Play-Pause / Next with live Up & Down virtual waveform bars
+• Live 3D Virtual Soundstage Visualizer in Music Player
+• Interactive Dolby Atmos 7.1 Surround Room Graphic with seated center listener & 7.1 speakers
+• Background Music Playback with notification & lock-screen controls
+• Direct GitHub Auto-Update with ON/OFF toggle in Settings

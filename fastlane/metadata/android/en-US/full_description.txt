@@ -1,0 +1,8 @@
+iPlay is a fast, lightweight Android HD Video & Music Player featuring Digital Dolby Atmos 7.1 virtual surround sound, an interactive 7.1 Surround Room Visualizer, live Music 3D Soundstage & Waveform Progress Bar, Background Music Playback, Video Enhance HD Studio, 12 Themes, and Direct GitHub Auto-Update.
+
+Key Features:
+• Music Player with 3D Soundstage & Wave Progress Bar: Full-screen album art, animated Up & Down virtual waveform seekbar above Prev / Play-Pause / Next, 1-tap 3D Sound ON/OFF, and Background Play toggle.
+• Background Music Playback: Foreground media service with MediaSession notification and lock-screen controls so music keeps playing even when you exit the app.
+• Dolby Atmos 7.1 & Interactive Surround Room Graphic: 7.1 speaker setup with a seated center listener surrounded by 7 directional speakers + LFE subwoofer emitting live sound waves.
+• Pro Video Player: Fit, Full-Screen Stretch (Zero Crop), Crop, 16:9, 4:3, Video Enhance HD presets (HD Vivid, HDR Boost, Cinema Pro, Sports Crisp, Eye Care), audio/subtitle track switchers, playback speed (0.5x–2.0x), and frosted graphical Volume & Brightness swipe OSD.
+• Direct GitHub Auto-Update: Automatically checks GitHub Releases (ON/OFF toggle in Settings) and lets you update directly with 1 tap.
