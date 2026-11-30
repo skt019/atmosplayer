@@ -124,13 +124,16 @@ public class MainActivity extends Activity {
         appliedTheme = settings.getTheme();
         UiHelper.applyTheme(this);
         buildUi();
-        checkAndShowWhatsNew(false);
+        UiHelper.enableFullDisplayWindow(this);
+        rootLayout.post(new Runnable() {
+            @Override public void run() { checkAndShowWhatsNew(false); }
+        });
         checkPermissionsAndLoad();
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 10;
-        String verName = "2.6";
+        int curCode = 16;
+        String verName = "3.5";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -166,12 +169,9 @@ public class MainActivity extends Activity {
         box.addView(hdr);
 
         String[] notes = {
-                "• Fixed First-Song Playback: Tapping any song in Music now starts playing immediately.",
-                "• Pro Music Studio: Bundled HD studio artwork cover, live 5-bar equalizer visualizer, Dolby 7.1 badge & Up Next preview.",
-                "• Pro Video Player: Cinema gradient controls, Screen Lock (🔒), Sleep Timer (⏱), 0.5x–2.0x speed, and live seek/gesture HUD.",
-                "• Smoother Scrolling: ViewHolder recycling, fast-scroll thumb, debounced search & resume progress bars.",
-                "• Dolby Atmos 7.1 Speaker Setup & Media Delete: Full 8-channel FL/FR/C/LFE/SL/SR/RL/RR control + safe file delete.",
-                "• Zero Background Battery Saver: Stops playback, timers & audio DSP completely when minimized."
+                "• Cleaner Music Player Top Controls: Sleep Timer (⏱) & Queue (☰) moved cleanly to the top bar, removing bottom Timer & Audio buttons.",
+                "• Sleek Graphical Volume & Brightness OSD: Swipe up/down on Video Player now shows a translucent vertical glass meter with custom animated Sun & Volume wave graphics.",
+                "• Full-Screen Edge-to-Edge Stretch: Zero crop in Full video mode with full display-cutout support."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -540,6 +540,7 @@ public class MainActivity extends Activity {
 
         UiHelper.applySystemBarInsets(rootLayout, topBar, navBar);
         setContentView(rootLayout);
+        rootLayout.requestApplyInsets();
         refreshAtmosPill();
         refreshNavStyle();
         rebuildSubHeader();
@@ -602,7 +603,7 @@ public class MainActivity extends Activity {
                 UiHelper.dp(this, 14), UiHelper.dp(this, 4));
 
         TextView verTv = new TextView(this);
-        verTv.setText("AtmosPlay v2.6");
+        verTv.setText("AtmosPlay v3.5");
         verTv.setTextSize(9.5f);
         verTv.setTypeface(null, Typeface.BOLD);
         verTv.setTextColor(UiHelper.TEXT_SECONDARY);
@@ -1237,14 +1238,16 @@ public class MainActivity extends Activity {
         ArrayList<String> titles = new ArrayList<>();
         ArrayList<String> artists = new ArrayList<>();
         boolean[] audioFlags = new boolean[queue.size()];
+        long[] albumIds = new long[queue.size()];
         for (int i = 0; i < queue.size(); i++) {
             VideoItem v = queue.get(i);
             uris.add(v.uriString);
             titles.add(v.title);
             artists.add(v.artist != null ? v.artist : v.folderName);
             audioFlags[i] = v.isAudio;
+            albumIds[i] = v.albumId;
         }
-        QueueTransfer.set(uris, titles, artists, audioFlags, startIndex);
+        QueueTransfer.set(uris, titles, artists, audioFlags, albumIds, startIndex);
         Intent intent = new Intent(this, PlayerActivity.class);
         intent.putExtra(PlayerActivity.EXTRA_START_INDEX, startIndex);
         intent.putExtra("use_queue_transfer", true);

@@ -1,5 +1,5 @@
 build/
 *.apk
-!AtmosPlay-v2.6.apk
+!AtmosPlay-v3.5.apk
 *.idsig
 .DS_Store

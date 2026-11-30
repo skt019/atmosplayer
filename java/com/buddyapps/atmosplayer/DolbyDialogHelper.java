@@ -67,10 +67,17 @@ public class DolbyDialogHelper {
         header.addView(masterSwitch);
         root.addView(header);
 
-        // Sound Profile chips
+        // Sound Profile chips (2 rows of 3 for crisp spacing)
         addSectionLabel(activity, root, "Sound Profile");
-        LinearLayout profileRow = new LinearLayout(activity);
-        profileRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout profileRow1 = new LinearLayout(activity);
+        profileRow1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout profileRow2 = new LinearLayout(activity);
+        profileRow2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams pr2Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pr2Lp.topMargin = UiHelper.dp(activity, 5);
+        profileRow2.setLayoutParams(pr2Lp);
+
         final TextView[] profileButtons = new TextView[DolbyAudioEngine.PROFILES.length];
         final SeekBar[] eqBars = new SeekBar[5];
         final TextView[] eqValTvs = new TextView[5];
@@ -84,7 +91,7 @@ public class DolbyDialogHelper {
                     UiHelper.dp(activity, 4), UiHelper.dp(activity, 6));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) lp.leftMargin = UiHelper.dp(activity, 4);
+            if (i % 3 > 0) lp.leftMargin = UiHelper.dp(activity, 5);
             pill.setLayoutParams(lp);
             profileButtons[i] = pill;
             pill.setOnClickListener(new View.OnClickListener() {
@@ -97,9 +104,11 @@ public class DolbyDialogHelper {
                     if (onStateChanged != null) onStateChanged.run();
                 }
             });
-            profileRow.addView(pill);
+            if (i < 3) profileRow1.addView(pill);
+            else profileRow2.addView(pill);
         }
-        root.addView(profileRow);
+        root.addView(profileRow1);
+        root.addView(profileRow2);
 
         // Dolby Atmos 7.1 Surround toggle
         LinearLayout atmos71Row = new LinearLayout(activity);
@@ -181,6 +190,79 @@ public class DolbyDialogHelper {
         });
         root.addView(spkCard);
 
+        // 7.1 Virtual Effect Mode
+        addSectionLabel(activity, root, "7.1 Virtual Effect Mode");
+        LinearLayout vModeRow = new LinearLayout(activity);
+        vModeRow.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView[] vModeBtns = new TextView[DolbyAudioEngine.VIRTUAL_MODES.length];
+        for (int i = 0; i < DolbyAudioEngine.VIRTUAL_MODES.length; i++) {
+            final int idx = i;
+            TextView pill = UiHelper.makePill(
+                    activity, DolbyAudioEngine.VIRTUAL_MODES[i], engine.getVirtualModeIndex() == i);
+            pill.setTextSize(11);
+            pill.setPadding(UiHelper.dp(activity, 4), UiHelper.dp(activity, 6),
+                    UiHelper.dp(activity, 4), UiHelper.dp(activity, 6));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = UiHelper.dp(activity, 5);
+            pill.setLayoutParams(lp);
+            vModeBtns[i] = pill;
+            pill.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    engine.setVirtualModeIndex(idx);
+                    for (int j = 0; j < vModeBtns.length; j++) {
+                        boolean sel = j == idx;
+                        vModeBtns[j].setTextColor(sel
+                                ? (UiHelper.isLightTheme(activity) ? 0xFFFFFFFF : UiHelper.BG_DARK)
+                                : UiHelper.TEXT_SECONDARY);
+                        vModeBtns[j].setBackground(sel
+                                ? UiHelper.roundRectPx(activity, UiHelper.ACCENT, 18)
+                                : UiHelper.borderedRectPx(activity, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 18));
+                    }
+                    if (onStateChanged != null) onStateChanged.run();
+                }
+            });
+            vModeRow.addView(pill);
+        }
+        root.addView(vModeRow);
+
+        // Digital Multi-Band Mastering (DynamicsProcessing MBC + Limiter)
+        LinearLayout mbcRow = new LinearLayout(activity);
+        mbcRow.setOrientation(LinearLayout.HORIZONTAL);
+        mbcRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams mbcLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mbcLp.topMargin = UiHelper.dp(activity, 10);
+        mbcRow.setLayoutParams(mbcLp);
+
+        LinearLayout mbcCol = new LinearLayout(activity);
+        mbcCol.setOrientation(LinearLayout.VERTICAL);
+        mbcCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView mbcTitle = new TextView(activity);
+        mbcTitle.setText("Digital Studio Mastering (MBC + Limiter)");
+        mbcTitle.setTextColor(UiHelper.TEXT_PRIMARY);
+        mbcTitle.setTextSize(13);
+        mbcCol.addView(mbcTitle);
+        TextView mbcSub = new TextView(activity);
+        mbcSub.setText("3-band dynamics enhancer & anti-distortion limiter");
+        mbcSub.setTextColor(UiHelper.TEXT_SECONDARY);
+        mbcSub.setTextSize(11);
+        mbcCol.addView(mbcSub);
+        mbcRow.addView(mbcCol);
+
+        Switch mbcSwitch = new Switch(activity);
+        mbcSwitch.setChecked(engine.isStudioMbcEnabled());
+        mbcSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                engine.setStudioMbcEnabled(isChecked);
+                if (onStateChanged != null) onStateChanged.run();
+            }
+        });
+        mbcRow.addView(mbcSwitch);
+        root.addView(mbcRow);
+
         a71Switch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
@@ -250,6 +332,15 @@ public class DolbyDialogHelper {
                 1000, engine.getDialogueBoost(), new SliderCallback() {
                     @Override public String onChanged(int p, boolean fromUser) {
                         if (fromUser) engine.setDialogueBoost(p);
+                        return (p / 10) + "%";
+                    }
+                });
+
+        // Crystal Clarity (Treble & Vocal Sparkle)
+        addSliderRow(activity, root, "Crystal Clarity", engine.getCrystalClarity() / 10 + "%",
+                1000, engine.getCrystalClarity(), new SliderCallback() {
+                    @Override public String onChanged(int p, boolean fromUser) {
+                        if (fromUser) engine.setCrystalClarity(p);
                         return (p / 10) + "%";
                     }
                 });

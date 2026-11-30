@@ -16,9 +16,30 @@ public class SettingsStore {
     public static final String THEME_AMOLED = "AMOLED Black";
     public static final String THEME_OCEAN = "Ocean Blue";
     public static final String THEME_PURPLE = "Royal Purple";
+    public static final String THEME_CRIMSON = "Crimson Cinema";
+    public static final String THEME_EMERALD = "Emerald Studio";
+    public static final String THEME_AMBER = "Sunset Amber";
+    public static final String THEME_CYBER = "Cyber Neon";
+    public static final String THEME_COBALT = "Dolby Cobalt";
+    public static final String THEME_ROSEGOLD = "Rose Gold";
     public static final String THEME_LIGHT = "Light Clean";
+    public static final String THEME_LAVENDER = "Soft Lavender";
     public static final String[] THEMES = {
-            THEME_MIDNIGHT, THEME_AMOLED, THEME_OCEAN, THEME_PURPLE, THEME_LIGHT
+            THEME_MIDNIGHT, THEME_AMOLED, THEME_OCEAN, THEME_PURPLE,
+            THEME_CRIMSON, THEME_EMERALD, THEME_AMBER, THEME_CYBER,
+            THEME_COBALT, THEME_ROSEGOLD, THEME_LIGHT, THEME_LAVENDER
+    };
+
+    public static final String ENH_STANDARD = "Standard";
+    public static final String ENH_HD_VIVID = "HD Vivid";
+    public static final String ENH_HDR_BOOST = "HDR Boost";
+    public static final String ENH_CINEMA = "Cinema Pro";
+    public static final String ENH_SPORTS = "Sports Crisp";
+    public static final String ENH_EYE_CARE = "Eye Care";
+    public static final String ENH_CUSTOM = "Custom";
+    public static final String[] VIDEO_ENHANCE_PRESETS = {
+            ENH_STANDARD, ENH_HD_VIVID, ENH_HDR_BOOST, ENH_CINEMA,
+            ENH_SPORTS, ENH_EYE_CARE, ENH_CUSTOM
     };
 
     public static final String ROTATE_AUTO_SENSOR = "Auto (Sensor)";
@@ -107,6 +128,40 @@ public class SettingsStore {
 
     public int getLastSeenVersionCode() { return prefs.getInt("last_seen_version_code", 0); }
     public void setLastSeenVersionCode(int code) { prefs.edit().putInt("last_seen_version_code", code).apply(); }
+
+    public String getVideoEnhancePreset() { return prefs.getString("vid_enh_preset", ENH_STANDARD); }
+    public void setVideoEnhancePreset(String p) {
+        SharedPreferences.Editor ed = prefs.edit().putString("vid_enh_preset", p);
+        if (ENH_STANDARD.equals(p)) {
+            ed.putInt("vid_bright", 0).putInt("vid_contrast", 100).putInt("vid_sat", 100).putInt("vid_warmth", 0);
+        } else if (ENH_HD_VIVID.equals(p)) {
+            ed.putInt("vid_bright", 8).putInt("vid_contrast", 118).putInt("vid_sat", 125).putInt("vid_warmth", 0);
+        } else if (ENH_HDR_BOOST.equals(p)) {
+            ed.putInt("vid_bright", 10).putInt("vid_contrast", 128).putInt("vid_sat", 132).putInt("vid_warmth", 4);
+        } else if (ENH_CINEMA.equals(p)) {
+            ed.putInt("vid_bright", -4).putInt("vid_contrast", 120).putInt("vid_sat", 112).putInt("vid_warmth", 10);
+        } else if (ENH_SPORTS.equals(p)) {
+            ed.putInt("vid_bright", 12).putInt("vid_contrast", 115).putInt("vid_sat", 120).putInt("vid_warmth", -4);
+        } else if (ENH_EYE_CARE.equals(p)) {
+            ed.putInt("vid_bright", -6).putInt("vid_contrast", 96).putInt("vid_sat", 92).putInt("vid_warmth", 22);
+        }
+        ed.apply();
+    }
+
+    public int getVideoBrightness() { return prefs.getInt("vid_bright", 0); } // -40 .. +40
+    public int getVideoContrastPct() { return prefs.getInt("vid_contrast", 100); } // 75 .. 145
+    public int getVideoSaturationPct() { return prefs.getInt("vid_sat", 100); } // 60 .. 160
+    public int getVideoWarmth() { return prefs.getInt("vid_warmth", 0); } // -25 .. +25
+
+    public void setCustomVideoEnhance(int bright, int contrastPct, int satPct, int warmth) {
+        prefs.edit()
+                .putString("vid_enh_preset", ENH_CUSTOM)
+                .putInt("vid_bright", Math.max(-40, Math.min(40, bright)))
+                .putInt("vid_contrast", Math.max(75, Math.min(145, contrastPct)))
+                .putInt("vid_sat", Math.max(60, Math.min(160, satPct)))
+                .putInt("vid_warmth", Math.max(-25, Math.min(25, warmth)))
+                .apply();
+    }
 
     public void savePosition(String uri, int posMs, int durMs) {
         if (uri == null || durMs <= 0) return;

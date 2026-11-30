@@ -11,9 +11,14 @@
     <application
         android:allowBackup="true"
         android:hardwareAccelerated="true"
+        android:resizeableActivity="true"
         android:icon="@drawable/ic_launcher"
         android:label="AtmosPlay"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <meta-data
+            android:name="android.max_aspect"
+            android:value="2.8" />
 
         <activity
             android:name=".MainActivity"

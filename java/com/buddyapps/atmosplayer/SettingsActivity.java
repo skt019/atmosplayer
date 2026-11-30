@@ -96,6 +96,8 @@ public class SettingsActivity extends Activity {
         UiHelper.applySystemBarInsets(rootLayout, topBar, contentList);
         populateSettings();
         setContentView(rootLayout);
+        UiHelper.enableFullDisplayWindow(this);
+        rootLayout.requestApplyInsets();
     }
 
     private void populateSettings() {
@@ -120,8 +122,9 @@ public class SettingsActivity extends Activity {
         addChoiceRow("Auto-Rotation Mode", settings.getRotateMode(), SettingsStore.ROTATE_MODES, new ChoiceCb() {
             @Override public void onPicked(int idx, String val) { settings.setRotateMode(val); }
         });
-        final String[] aspectLabels = {"Auto Fit", "Fill", "16:9", "4:3"};
-        addChoiceRow("Default Aspect Ratio", aspectLabels[settings.getDefaultAspect()], aspectLabels, new ChoiceCb() {
+        final String[] aspectLabels = {"Auto Fit", "Full (Stretch)", "Crop", "16:9", "4:3"};
+        int curAspect = Math.max(0, Math.min(aspectLabels.length - 1, settings.getDefaultAspect()));
+        addChoiceRow("Default Aspect Ratio", aspectLabels[curAspect], aspectLabels, new ChoiceCb() {
             @Override public void onPicked(int idx, String val) { settings.setDefaultAspect(idx); }
         });
         final String[] speedLabels = {"0.75x", "1.0x", "1.25x", "1.5x", "2.0x"};
@@ -157,6 +160,20 @@ public class SettingsActivity extends Activity {
                                 SettingsActivity.this, atmosEngine, new Runnable() {
                                     @Override public void run() { populateSettings(); }
                                 });
+                    }
+                });
+        addChoiceRow("7.1 Virtual Effect Mode",
+                DolbyAudioEngine.VIRTUAL_MODES[atmosEngine.getVirtualModeIndex()],
+                DolbyAudioEngine.VIRTUAL_MODES, new ChoiceCb() {
+                    @Override public void onPicked(int idx, String val) {
+                        atmosEngine.setVirtualModeIndex(idx);
+                    }
+                });
+        addSwitchRow("Digital Studio Mastering (MBC)",
+                "3-band dynamic range enhancer & anti-distortion limiter",
+                atmosEngine.isStudioMbcEnabled(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) {
+                        atmosEngine.setStudioMbcEnabled(on);
                     }
                 });
         addActionRow("Dolby Atmos Studio",
@@ -287,7 +304,7 @@ public class SettingsActivity extends Activity {
         footer.setLayoutParams(fLp);
 
         TextView devTv = new TextView(this);
-        devTv.setText("AtmosPlay v2.6  •  Developer: Santosh Thakur");
+        devTv.setText("AtmosPlay v3.5  •  Developer: Santosh Thakur");
         devTv.setTextSize(10);
         devTv.setTextColor(UiHelper.TEXT_SECONDARY);
         devTv.setGravity(Gravity.CENTER);

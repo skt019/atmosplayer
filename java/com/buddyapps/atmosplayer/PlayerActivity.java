@@ -10,10 +10,21 @@ import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Insets;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
@@ -24,13 +35,17 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.MenuItem;
 import android.view.MotionEvent;
-import android.view.SurfaceHolder;
-import android.view.SurfaceView;
+import android.view.Surface;
+import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -38,6 +53,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -55,7 +71,7 @@ import java.util.Random;
  * Subtitle switcher, Dolby Atmos Studio overlay, Resume Playback, Shuffle/Repeat,
  * Speed/Aspect controls, and Brightness/Volume gestures.
  */
-public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
+public class PlayerActivity extends Activity implements TextureView.SurfaceTextureListener {
     public static final String EXTRA_VIDEO_URIS = "video_uris";
     public static final String EXTRA_VIDEO_TITLES = "video_titles";
     public static final String EXTRA_VIDEO_ARTISTS = "video_artists";
@@ -63,24 +79,29 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     public static final String EXTRA_START_INDEX = "start_index";
 
     private static final int ASPECT_FIT = 0;
-    private static final int ASPECT_FILL = 1;
-    private static final int ASPECT_16_9 = 2;
-    private static final int ASPECT_4_3 = 3;
-    private static final String[] ASPECT_LABELS = {"Auto Fit", "Fill", "16:9", "4:3"};
+    private static final int ASPECT_FULL_STRETCH = 1;
+    private static final int ASPECT_CROP = 2;
+    private static final int ASPECT_16_9 = 3;
+    private static final int ASPECT_4_3 = 4;
+    private static final String[] ASPECT_LABELS = {"Fit", "Full", "Crop", "16:9", "4:3"};
     private static final float[] SPEEDS = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
 
     private FrameLayout rootLayout;
-    private SurfaceView surfaceView;
-    private SurfaceHolder surfaceHolder;
+    private TextureView videoTextureView;
+    private Surface videoSurface;
     private boolean surfaceReady = false;
+    private final Paint enhancePaint = new Paint();
 
-    private LinearLayout musicCardView;
+    private FrameLayout musicCardView;
     private ImageView musicFallbackArtIv;
     private ImageView musicArtIv;
     private TextView musicTitleTv;
     private TextView musicArtistTv;
+    private TextView musicFavBtn;
+    private TextView music3dBtn;
     private TextView musicAtmosChipTv;
     private TextView musicUpNextTv;
+    private PlaylistStore playlistStore;
     private final View[] eqVisBars = new View[5];
 
     private MediaPlayer mediaPlayer;
@@ -91,6 +112,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private final ArrayList<String> queueTitles = new ArrayList<>();
     private final ArrayList<String> queueArtists = new ArrayList<>();
     private final ArrayList<Boolean> queueIsAudio = new ArrayList<>();
+    private final ArrayList<Long> queueAlbumIds = new ArrayList<>();
     private int currentIndex = 0;
 
     private boolean isPrepared = false;
@@ -112,20 +134,24 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private TextView queueCountTv;
     private TextView clockBatteryTv;
     private TextView atmosBadgeTv;
-    private TextView sleepBtn;
-    private TextView rotateBtn;
+    private TextView moreTopBtn;
     private TextView playPauseCenterBtn;
-    private TextView playPauseSmallBtn;
+    private TextView musicPlayPauseBtn;
     private TextView rwBtn;
     private TextView ffBtn;
     private TextView currentTimeTv;
     private TextView totalTimeTv;
     private TextView speedBtn;
     private TextView aspectBtn;
+    private TextView enhanceBtn;
+    private TextView subBtn;
+    private TextView sleepBtn;
     private TextView audioTrackBtn;
     private TextView repeatBtn;
     private TextView shuffleBtn;
+    private LinearLayout musicInfoDeck;
     private TextView gestureHudTv;
+    private SwipeOsdView swipeOsdView;
     private TextView unlockBtn;
     private SeekBar seekBar;
 
@@ -144,6 +170,19 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     };
     private final Runnable hideHudRunnable = new Runnable() {
         @Override public void run() { gestureHudTv.setVisibility(View.GONE); }
+    };
+    private final Runnable hideSwipeOsdRunnable = new Runnable() {
+        @Override public void run() {
+            if (swipeOsdView != null && swipeOsdView.getVisibility() == View.VISIBLE) {
+                swipeOsdView.animate().alpha(0f).setDuration(180).withEndAction(new Runnable() {
+                    @Override public void run() {
+                        if (swipeOsdView != null && swipeOsdView.getAlpha() < 0.05f) {
+                            swipeOsdView.setVisibility(View.GONE);
+                        }
+                    }
+                }).start();
+            }
+        }
     };
     private final Runnable hideUnlockRunnable = new Runnable() {
         @Override public void run() {
@@ -173,7 +212,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         @Override
         public void run() {
             sleepMinutes = 0;
-            if (sleepBtn != null) sleepBtn.setText("⏱");
+            updateSleepBtnLabel();
             if (isPrepared && mediaPlayer != null) {
                 try {
                     if (mediaPlayer.isPlaying()) {
@@ -201,6 +240,34 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private boolean isForeground = false;
     private long lastClockBatteryMs = 0L;
     private AudioManager audioManager;
+    private AudioFocusRequest audioFocusRequest;
+    private boolean pausedByAudioFocus = false;
+    private final AudioManager.OnAudioFocusChangeListener focusListener =
+            new AudioManager.OnAudioFocusChangeListener() {
+                @Override
+                public void onAudioFocusChange(int focusChange) {
+                    if (mediaPlayer == null || !isPrepared) return;
+                    try {
+                        if (focusChange == AudioManager.AUDIOFOCUS_LOSS
+                                || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                            if (mediaPlayer.isPlaying()) {
+                                pausedByAudioFocus = (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT);
+                                mediaPlayer.pause();
+                                updatePlayPauseLabels();
+                            }
+                        } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                            mediaPlayer.setVolume(0.25f, 0.25f);
+                        } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                            atmosEngine.applySpeakerBalance(mediaPlayer);
+                            if (pausedByAudioFocus && !mediaPlayer.isPlaying()) {
+                                pausedByAudioFocus = false;
+                                mediaPlayer.start();
+                                updatePlayPauseLabels();
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            };
     private float swipeStartY;
     private float swipeStartX;
     private boolean swipingVertical = false;
@@ -210,14 +277,14 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        hideSystemBars();
 
         settings = new SettingsStore(this);
+        playlistStore = new PlaylistStore(this);
         UiHelper.applyTheme(this);
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         atmosEngine = new DolbyAudioEngine(this);
 
-        aspectMode = settings.getDefaultAspect();
+        aspectMode = Math.max(0, Math.min(ASPECT_LABELS.length - 1, settings.getDefaultAspect()));
         float defSpeed = settings.getDefaultSpeed();
         for (int i = 0; i < SPEEDS.length; i++) {
             if (Math.abs(SPEEDS[i] - defSpeed) < 0.05f) {
@@ -245,10 +312,12 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onResume() {
         super.onResume();
+        UiHelper.applyTheme(this);
         isForeground = true;
         refreshHeaderState();
         updateModeVisibility();
         applyConfiguredOrientation();
+        applyVideoEnhanceFilter();
         updateClockBattery(true);
         if (isPrepared && mediaPlayer != null) {
             try {
@@ -283,6 +352,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         queueTitles.clear();
         queueArtists.clear();
         queueIsAudio.clear();
+        queueAlbumIds.clear();
         currentIndex = 0;
 
         if (intent == null) return;
@@ -294,9 +364,13 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
             if (QueueTransfer.isAudioFlags != null) {
                 for (boolean b : QueueTransfer.isAudioFlags) queueIsAudio.add(b);
             }
+            if (QueueTransfer.albumIds != null) {
+                for (long aid : QueueTransfer.albumIds) queueAlbumIds.add(aid);
+            }
             while (queueTitles.size() < queueUris.size()) queueTitles.add("Media");
             while (queueArtists.size() < queueUris.size()) queueArtists.add("Unknown Artist");
             while (queueIsAudio.size() < queueUris.size()) queueIsAudio.add(false);
+            while (queueAlbumIds.size() < queueUris.size()) queueAlbumIds.add(0L);
             currentIndex = Math.max(0, Math.min(queueUris.size() - 1, QueueTransfer.startIndex));
             QueueTransfer.clear();
             return;
@@ -339,36 +413,29 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         rootLayout = new FrameLayout(this);
         rootLayout.setBackgroundColor(Color.BLACK);
 
-        surfaceView = new SurfaceView(this);
+        videoTextureView = new TextureView(this);
         FrameLayout.LayoutParams svLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER);
-        surfaceView.setLayoutParams(svLp);
-        surfaceHolder = surfaceView.getHolder();
-        surfaceHolder.addCallback(this);
-        rootLayout.addView(surfaceView);
+        videoTextureView.setLayoutParams(svLp);
+        videoTextureView.setSurfaceTextureListener(this);
+        rootLayout.addView(videoTextureView);
+        applyVideoEnhanceFilter();
 
-        // Music Now Playing Studio Card (shown when playing audio/music)
-        musicCardView = new LinearLayout(this);
-        musicCardView.setOrientation(LinearLayout.VERTICAL);
-        musicCardView.setGravity(Gravity.CENTER);
-        Bitmap studioBackdrop = loadAssetBitmap("studio_atmos_backdrop.png", 2);
-        if (studioBackdrop != null) {
-            musicCardView.setBackground(new BitmapDrawable(getResources(), studioBackdrop));
-        } else {
-            musicCardView.setBackgroundColor(UiHelper.BG_DARK);
-        }
-        musicCardView.setPadding(UiHelper.dp(this, 24), UiHelper.dp(this, 76),
-                UiHelper.dp(this, 24), UiHelper.dp(this, 136));
+        // Touch / gesture overlay (placed BELOW musicCardView so Music controls receive all taps)
+        View touchLayer = new View(this);
+        touchLayer.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setupTouchGestures(touchLayer);
+        rootLayout.addView(touchLayer);
+
+        // Full-Screen YouTube Music / Spotify Style Now Playing Interface
+        musicCardView = new FrameLayout(this);
+        musicCardView.setBackgroundColor(Color.parseColor("#070A12"));
+        musicCardView.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         musicCardView.setVisibility(View.GONE);
 
-        FrameLayout artFrame = new FrameLayout(this);
-        LinearLayout.LayoutParams afLp = new LinearLayout.LayoutParams(
-                UiHelper.dp(this, 224), UiHelper.dp(this, 224));
-        artFrame.setLayoutParams(afLp);
-        artFrame.setBackground(UiHelper.borderedRectPx(
-                this, UiHelper.BG_CARD, UiHelper.ACCENT, 2, 24));
-        artFrame.setClipToOutline(true);
-
+        // Full-screen fallback studio cover (shown when song has no album photo)
         musicFallbackArtIv = new ImageView(this);
         musicFallbackArtIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         musicFallbackArtIv.setLayoutParams(new FrameLayout.LayoutParams(
@@ -377,102 +444,227 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         if (coverArt != null) {
             musicFallbackArtIv.setImageBitmap(coverArt);
         }
-        artFrame.addView(musicFallbackArtIv);
+        musicCardView.addView(musicFallbackArtIv);
 
-        TextView notePlaceholder = new TextView(this);
-        notePlaceholder.setText("♫");
-        notePlaceholder.setTextSize(56);
-        notePlaceholder.setTextColor(UiHelper.ACCENT);
-        notePlaceholder.setGravity(Gravity.CENTER);
-        artFrame.addView(notePlaceholder);
-
+        // Full-screen song album artwork (updates automatically per track)
         musicArtIv = new ImageView(this);
         musicArtIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         musicArtIv.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        artFrame.addView(musicArtIv);
-        musicCardView.addView(artFrame);
+        musicCardView.addView(musicArtIv);
 
-        musicTitleTv = new TextView(this);
-        musicTitleTv.setTextColor(Color.WHITE);
-        musicTitleTv.setTextSize(19);
-        musicTitleTv.setTypeface(null, Typeface.BOLD);
-        musicTitleTv.setGravity(Gravity.CENTER);
-        musicTitleTv.setMaxLines(2);
-        LinearLayout.LayoutParams mtLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mtLp.topMargin = UiHelper.dp(this, 18);
-        musicTitleTv.setLayoutParams(mtLp);
-        musicCardView.addView(musicTitleTv);
+        // Cinematic YouTube Music / Spotify multi-stop vertical scrim over full-screen artwork
+        View musicScrim = new View(this);
+        musicScrim.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        GradientDrawable scrimGrad = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{
+                        Color.argb(215, 7, 10, 18),
+                        Color.argb(35, 7, 10, 18),
+                        Color.argb(180, 7, 10, 18),
+                        Color.argb(248, 7, 10, 18)
+                });
+        musicScrim.setBackground(scrimGrad);
+        musicCardView.addView(musicScrim);
 
-        musicArtistTv = new TextView(this);
-        musicArtistTv.setTextColor(Color.parseColor("#CBD5E1"));
-        musicArtistTv.setTextSize(13);
-        musicArtistTv.setGravity(Gravity.CENTER);
-        musicArtistTv.setSingleLine(true);
-        LinearLayout.LayoutParams maLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        maLp.topMargin = UiHelper.dp(this, 5);
-        musicArtistTv.setLayoutParams(maLp);
-        musicCardView.addView(musicArtistTv);
+        // Bottom-docked info + visualizer + 3D Sound + Upper Transport icons stack
+        musicInfoDeck = new LinearLayout(this);
+        musicInfoDeck.setOrientation(LinearLayout.VERTICAL);
+        musicInfoDeck.setPadding(UiHelper.dp(this, 20), UiHelper.dp(this, 16),
+                UiHelper.dp(this, 20), UiHelper.dp(this, 118));
+        musicInfoDeck.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
-        // Live 5-Bar Audio Equalizer Visualizer
+        // Now Playing pill + EQ wave row
+        LinearLayout npRow = new LinearLayout(this);
+        npRow.setOrientation(LinearLayout.HORIZONTAL);
+        npRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView npTag = UiHelper.makeBadge(this, "NOW PLAYING", UiHelper.ACCENT_DIM, UiHelper.ACCENT);
+        npRow.addView(npTag);
+
         LinearLayout eqVisRow = new LinearLayout(this);
         eqVisRow.setOrientation(LinearLayout.HORIZONTAL);
-        eqVisRow.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        eqVisRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.BOTTOM);
         LinearLayout.LayoutParams eqLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, UiHelper.dp(this, 30));
-        eqLp.topMargin = UiHelper.dp(this, 12);
+                ViewGroup.LayoutParams.WRAP_CONTENT, UiHelper.dp(this, 24));
+        eqLp.leftMargin = UiHelper.dp(this, 10);
         eqVisRow.setLayoutParams(eqLp);
         for (int i = 0; i < eqVisBars.length; i++) {
             View bar = new View(this);
             bar.setBackground(UiHelper.roundRectPx(this, (i % 2 == 0) ? UiHelper.ACCENT : UiHelper.PURPLE, 3));
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                    UiHelper.dp(this, 5), UiHelper.dp(this, 8 + (i % 3) * 5));
-            if (i > 0) blp.leftMargin = UiHelper.dp(this, 5);
+                    UiHelper.dp(this, 4), UiHelper.dp(this, 8 + (i % 3) * 4));
+            if (i > 0) blp.leftMargin = UiHelper.dp(this, 4);
             bar.setLayoutParams(blp);
             eqVisBars[i] = bar;
             eqVisRow.addView(bar);
         }
-        musicCardView.addView(eqVisRow);
+        npRow.addView(eqVisRow);
+        musicInfoDeck.addView(npRow);
+
+        // Title + Artist + 1-tap Favourite Star row
+        LinearLayout metaRow = new LinearLayout(this);
+        metaRow.setOrientation(LinearLayout.HORIZONTAL);
+        metaRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams mrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mrLp.topMargin = UiHelper.dp(this, 10);
+        metaRow.setLayoutParams(mrLp);
+
+        LinearLayout titleArtistCol = new LinearLayout(this);
+        titleArtistCol.setOrientation(LinearLayout.VERTICAL);
+        titleArtistCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        musicTitleTv = new TextView(this);
+        musicTitleTv.setTextColor(Color.WHITE);
+        musicTitleTv.setTextSize(21);
+        musicTitleTv.setTypeface(null, Typeface.BOLD);
+        musicTitleTv.setGravity(Gravity.START);
+        musicTitleTv.setMaxLines(2);
+        musicTitleTv.setEllipsize(TextUtils.TruncateAt.END);
+        titleArtistCol.addView(musicTitleTv);
+
+        musicArtistTv = new TextView(this);
+        musicArtistTv.setTextColor(Color.parseColor("#CBD5E1"));
+        musicArtistTv.setTextSize(14);
+        musicArtistTv.setGravity(Gravity.START);
+        musicArtistTv.setSingleLine(true);
+        musicArtistTv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams maLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        maLp.topMargin = UiHelper.dp(this, 4);
+        musicArtistTv.setLayoutParams(maLp);
+        titleArtistCol.addView(musicArtistTv);
+        metaRow.addView(titleArtistCol);
+
+        musicFavBtn = new TextView(this);
+        musicFavBtn.setText("☆");
+        musicFavBtn.setTextSize(26);
+        musicFavBtn.setTextColor(Color.WHITE);
+        musicFavBtn.setGravity(Gravity.CENTER);
+        musicFavBtn.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 8),
+                UiHelper.dp(this, 8), UiHelper.dp(this, 8));
+        musicFavBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleCurrentFavourite(); }
+        });
+        metaRow.addView(musicFavBtn);
+        musicInfoDeck.addView(metaRow);
+
+        // Action Pills Row: [ 🎧 3D Sound: ON/OFF ]  [ ⚡ Music • 8/8 ch ]
+        LinearLayout actionPillsRow = new LinearLayout(this);
+        actionPillsRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionPillsRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams apLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        apLp.topMargin = UiHelper.dp(this, 12);
+        actionPillsRow.setLayoutParams(apLp);
+
+        music3dBtn = new TextView(this);
+        music3dBtn.setTextSize(12);
+        music3dBtn.setTypeface(null, Typeface.BOLD);
+        music3dBtn.setGravity(Gravity.CENTER);
+        music3dBtn.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 8),
+                UiHelper.dp(this, 14), UiHelper.dp(this, 8));
+        music3dBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggle3dSound(); }
+        });
+        actionPillsRow.addView(music3dBtn);
 
         musicAtmosChipTv = new TextView(this);
         musicAtmosChipTv.setTextSize(11);
         musicAtmosChipTv.setTypeface(null, Typeface.BOLD);
-        musicAtmosChipTv.setTextColor(UiHelper.ACCENT);
+        musicAtmosChipTv.setGravity(Gravity.CENTER);
+        musicAtmosChipTv.setSingleLine(true);
+        musicAtmosChipTv.setEllipsize(TextUtils.TruncateAt.END);
+        musicAtmosChipTv.setTextColor(Color.WHITE);
         musicAtmosChipTv.setBackground(UiHelper.borderedRectPx(
-                this, UiHelper.ACCENT_DIM, UiHelper.ACCENT, 1, 16));
-        musicAtmosChipTv.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 5),
-                UiHelper.dp(this, 12), UiHelper.dp(this, 5));
+                this, Color.argb(185, 20, 25, 38), UiHelper.BORDER_SUBTLE, 1, 18));
+        musicAtmosChipTv.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 8),
+                UiHelper.dp(this, 12), UiHelper.dp(this, 8));
         LinearLayout.LayoutParams acLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        acLp.topMargin = UiHelper.dp(this, 10);
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        acLp.leftMargin = UiHelper.dp(this, 8);
         musicAtmosChipTv.setLayoutParams(acLp);
         musicAtmosChipTv.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showAtmosOverlay(); }
         });
-        musicCardView.addView(musicAtmosChipTv);
+        actionPillsRow.addView(musicAtmosChipTv);
+        musicInfoDeck.addView(actionPillsRow);
 
         musicUpNextTv = new TextView(this);
-        musicUpNextTv.setTextColor(Color.parseColor("#94A3B8"));
+        musicUpNextTv.setTextColor(Color.parseColor("#CBD5E1"));
         musicUpNextTv.setTextSize(11);
-        musicUpNextTv.setGravity(Gravity.CENTER);
+        musicUpNextTv.setGravity(Gravity.START);
         musicUpNextTv.setSingleLine(true);
+        musicUpNextTv.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams unLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         unLp.topMargin = UiHelper.dp(this, 10);
         musicUpNextTv.setLayoutParams(unLp);
-        musicCardView.addView(musicUpNextTv);
+        musicInfoDeck.addView(musicUpNextTv);
+
+        // Upper Circular Icon Transport Deck for Music (YouTube Music / Spotify style)
+        LinearLayout musicTransportRow = new LinearLayout(this);
+        musicTransportRow.setOrientation(LinearLayout.HORIZONTAL);
+        musicTransportRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams mtDeckLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mtDeckLp.topMargin = UiHelper.dp(this, 14);
+        musicTransportRow.setLayoutParams(mtDeckLp);
+
+        shuffleBtn = makeCircleBtn("🔀", 42, 15);
+        shuffleBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                settings.setShuffle(!settings.isShuffle());
+                refreshHeaderState();
+                showHud("Shuffle " + (settings.isShuffle() ? "ON" : "OFF"));
+            }
+        });
+        musicTransportRow.addView(shuffleBtn);
+
+        TextView mPrevBtn = makeCircleBtn("⏮", 48, 18);
+        LinearLayout.LayoutParams mpLp = (LinearLayout.LayoutParams) mPrevBtn.getLayoutParams();
+        mpLp.leftMargin = UiHelper.dp(this, 14);
+        mPrevBtn.setLayoutParams(mpLp);
+        mPrevBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { playPrev(); }
+        });
+        musicTransportRow.addView(mPrevBtn);
+
+        musicPlayPauseBtn = makeCircleBtn("❚❚", 64, 22);
+        musicPlayPauseBtn.setBackground(UiHelper.roundRectPx(this, UiHelper.ACCENT, 32));
+        musicPlayPauseBtn.setTextColor(Color.BLACK);
+        LinearLayout.LayoutParams mppLp = (LinearLayout.LayoutParams) musicPlayPauseBtn.getLayoutParams();
+        mppLp.leftMargin = UiHelper.dp(this, 16);
+        mppLp.rightMargin = UiHelper.dp(this, 16);
+        musicPlayPauseBtn.setLayoutParams(mppLp);
+        musicPlayPauseBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { togglePlayPause(); }
+        });
+        musicTransportRow.addView(musicPlayPauseBtn);
+
+        TextView mNextBtn = makeCircleBtn("⏭", 48, 18);
+        LinearLayout.LayoutParams mnLp = (LinearLayout.LayoutParams) mNextBtn.getLayoutParams();
+        mnLp.rightMargin = UiHelper.dp(this, 14);
+        mNextBtn.setLayoutParams(mnLp);
+        mNextBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { playNext(true); }
+        });
+        musicTransportRow.addView(mNextBtn);
+
+        repeatBtn = makeCircleBtn("🔁", 42, 15);
+        repeatBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { cycleRepeatMode(); }
+        });
+        musicTransportRow.addView(repeatBtn);
+        musicInfoDeck.addView(musicTransportRow);
+
+        musicCardView.addView(musicInfoDeck);
         rootLayout.addView(musicCardView);
 
-        // Touch / gesture overlay
-        View touchLayer = new View(this);
-        touchLayer.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setupTouchGestures(touchLayer);
-        rootLayout.addView(touchLayer);
-
-        // Top Bar with cinema top-down gradient scrim
+        // Top Bar with cinema top-down gradient scrim (uncluttered so title never wraps/crops)
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -504,6 +696,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         titleTv.setTextSize(14);
         titleTv.setTypeface(null, Typeface.BOLD);
         titleTv.setSingleLine(true);
+        titleTv.setEllipsize(TextUtils.TruncateAt.END);
         titleBox.addView(titleTv);
 
         LinearLayout subRow = new LinearLayout(this);
@@ -511,11 +704,13 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         queueCountTv = new TextView(this);
         queueCountTv.setTextColor(Color.parseColor("#CBD5E1"));
         queueCountTv.setTextSize(11);
+        queueCountTv.setSingleLine(true);
         subRow.addView(queueCountTv);
 
         clockBatteryTv = new TextView(this);
         clockBatteryTv.setTextColor(UiHelper.ACCENT);
         clockBatteryTv.setTextSize(11);
+        clockBatteryTv.setSingleLine(true);
         LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cbLp.leftMargin = UiHelper.dp(this, 8);
@@ -527,6 +722,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         atmosBadgeTv = new TextView(this);
         atmosBadgeTv.setTextSize(11);
         atmosBadgeTv.setTypeface(null, Typeface.BOLD);
+        atmosBadgeTv.setSingleLine(true);
         atmosBadgeTv.setPadding(UiHelper.dp(this, 9), UiHelper.dp(this, 6),
                 UiHelper.dp(this, 9), UiHelper.dp(this, 6));
         atmosBadgeTv.setOnClickListener(new View.OnClickListener() {
@@ -534,19 +730,8 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         });
         topBar.addView(atmosBadgeTv);
 
-        rotateBtn = makeTopAction("⟳");
-        rotateBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { cycleOrientation(); }
-        });
-        topBar.addView(rotateBtn);
-
-        TextView lockBtn = makeTopAction("🔒");
-        lockBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { setScreenLocked(true); }
-        });
-        topBar.addView(lockBtn);
-
         sleepBtn = makeTopAction("⏱");
+        sleepBtn.setSingleLine(true);
         sleepBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showSleepTimerDialog(); }
         });
@@ -558,16 +743,15 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         });
         topBar.addView(queueBtn);
 
-        TextView settingsBtn = makeTopAction("⚙");
-        settingsBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivity(new Intent(PlayerActivity.this, SettingsActivity.class));
-            }
+        moreTopBtn = makeTopAction("⋮");
+        moreTopBtn.setTextSize(20);
+        moreTopBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showPlayerMoreMenu(v); }
         });
-        topBar.addView(settingsBtn);
+        topBar.addView(moreTopBtn);
         rootLayout.addView(topBar);
 
-        // Center Controls
+        // YouTube-Style Center Video Transport Deck (Prev, -10s, Play/Pause, +10s, Next)
         centerControls = new LinearLayout(this);
         centerControls.setOrientation(LinearLayout.HORIZONTAL);
         centerControls.setGravity(Gravity.CENTER);
@@ -575,28 +759,48 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         centerControls.setLayoutParams(ccLp);
 
+        TextView vPrevBtn = makeCircleBtn("⏮", 46, 17);
+        vPrevBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { playPrev(); }
+        });
+        centerControls.addView(vPrevBtn);
+
         int step = settings.getSeekStepSec();
-        rwBtn = makeCircleBtn("-" + step + "s", 52, 12);
+        rwBtn = makeCircleBtn("⟲" + step, 48, 12);
+        LinearLayout.LayoutParams rwLp = (LinearLayout.LayoutParams) rwBtn.getLayoutParams();
+        rwLp.leftMargin = UiHelper.dp(this, 12);
+        rwBtn.setLayoutParams(rwLp);
         rwBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { seekBy(-settings.getSeekStepSec() * 1000); }
         });
         centerControls.addView(rwBtn);
 
-        playPauseCenterBtn = makeCircleBtn("❚❚", 68, 22);
+        playPauseCenterBtn = makeCircleBtn("❚❚", 66, 22);
+        playPauseCenterBtn.setBackground(UiHelper.borderedRectPx(
+                this, Color.argb(200, 14, 20, 34), UiHelper.ACCENT, 2, 33));
         LinearLayout.LayoutParams ppLp = (LinearLayout.LayoutParams) playPauseCenterBtn.getLayoutParams();
-        ppLp.leftMargin = UiHelper.dp(this, 22);
-        ppLp.rightMargin = UiHelper.dp(this, 22);
+        ppLp.leftMargin = UiHelper.dp(this, 16);
+        ppLp.rightMargin = UiHelper.dp(this, 16);
         playPauseCenterBtn.setLayoutParams(ppLp);
         playPauseCenterBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { togglePlayPause(); }
         });
         centerControls.addView(playPauseCenterBtn);
 
-        ffBtn = makeCircleBtn("+" + step + "s", 52, 12);
+        ffBtn = makeCircleBtn(step + "⟳", 48, 12);
+        LinearLayout.LayoutParams ffLp = (LinearLayout.LayoutParams) ffBtn.getLayoutParams();
+        ffLp.rightMargin = UiHelper.dp(this, 12);
+        ffBtn.setLayoutParams(ffLp);
         ffBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { seekBy(settings.getSeekStepSec() * 1000); }
         });
         centerControls.addView(ffBtn);
+
+        TextView vNextBtn = makeCircleBtn("⏭", 46, 17);
+        vNextBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { playNext(true); }
+        });
+        centerControls.addView(vNextBtn);
         rootLayout.addView(centerControls);
 
         // Gesture HUD
@@ -615,14 +819,22 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         gestureHudTv.setLayoutParams(hudLp);
         rootLayout.addView(gestureHudTv);
 
-        // Bottom Bar
+        // Graphical Volume & Brightness OSD card
+        swipeOsdView = new SwipeOsdView(this);
+        FrameLayout.LayoutParams osdLp = new FrameLayout.LayoutParams(
+                UiHelper.dp(this, 82), UiHelper.dp(this, 214), Gravity.CENTER);
+        swipeOsdView.setLayoutParams(osdLp);
+        swipeOsdView.setVisibility(View.GONE);
+        rootLayout.addView(swipeOsdView);
+
+        // Bottom Bar (Seekbar + YouTube-style Full Display toggle + Quick Action Chips)
         bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
         bottomBar.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{Color.argb(242, 6, 8, 14), Color.argb(185, 6, 8, 14), Color.TRANSPARENT}));
-        bottomBar.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 16),
-                UiHelper.dp(this, 12), UiHelper.dp(this, 24));
+                new int[]{Color.argb(245, 6, 8, 14), Color.argb(190, 6, 8, 14), Color.TRANSPARENT}));
+        bottomBar.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 14),
+                UiHelper.dp(this, 12), UiHelper.dp(this, 20));
         bottomBar.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
@@ -670,34 +882,34 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         totalTimeTv.setTextColor(Color.parseColor("#CBD5E1"));
         totalTimeTv.setTextSize(12);
         seekRow.addView(totalTimeTv);
+
+        aspectBtn = new TextView(this);
+        aspectBtn.setText("⛶ " + ASPECT_LABELS[aspectMode]);
+        aspectBtn.setTextColor(Color.WHITE);
+        aspectBtn.setTextSize(11);
+        aspectBtn.setTypeface(null, Typeface.BOLD);
+        aspectBtn.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 4),
+                UiHelper.dp(this, 6), UiHelper.dp(this, 4));
+        aspectBtn.setBackground(UiHelper.borderedRectPx(
+                this, Color.argb(150, 25, 32, 48), UiHelper.BORDER_SUBTLE, 1, 10));
+        LinearLayout.LayoutParams asLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        asLp.leftMargin = UiHelper.dp(this, 8);
+        aspectBtn.setLayoutParams(asLp);
+        aspectBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { cycleAspect(); }
+        });
+        seekRow.addView(aspectBtn);
         bottomBar.addView(seekRow);
 
-        // Controls row 1: Prev, Play/Pause, Next, Speed, Aspect
+        // Quick Action Chips Row (Video: Audio, Subtitles, Speed, Enhance HD; Timer & Queue live in TopBar)
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        brLp.topMargin = UiHelper.dp(this, 6);
+        brLp.topMargin = UiHelper.dp(this, 8);
         btnRow.setLayoutParams(brLp);
-
-        TextView prevBtn = makeBottomAction("⏮ Prev");
-        prevBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { playPrev(); }
-        });
-        btnRow.addView(prevBtn);
-
-        playPauseSmallBtn = makeBottomAction("Pause");
-        playPauseSmallBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { togglePlayPause(); }
-        });
-        btnRow.addView(playPauseSmallBtn);
-
-        TextView nextBtn = makeBottomAction("Next ⏭");
-        nextBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { playNext(true); }
-        });
-        btnRow.addView(nextBtn);
 
         audioTrackBtn = makeBottomAction("♪ Audio");
         audioTrackBtn.setOnClickListener(new View.OnClickListener() {
@@ -705,51 +917,24 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         });
         btnRow.addView(audioTrackBtn);
 
+        subBtn = makeBottomAction("💬 CC");
+        subBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showSubtitleTrackDialog(); }
+        });
+        btnRow.addView(subBtn);
+
         speedBtn = makeBottomAction(SPEEDS[speedIndex] + "x");
         speedBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { cycleSpeed(); }
         });
         btnRow.addView(speedBtn);
 
-        aspectBtn = makeBottomAction(ASPECT_LABELS[aspectMode]);
-        aspectBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { cycleAspect(); }
+        enhanceBtn = makeBottomAction("✨ HD");
+        enhanceBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showVideoEnhanceOverlay(); }
         });
-        btnRow.addView(aspectBtn);
+        btnRow.addView(enhanceBtn);
         bottomBar.addView(btnRow);
-
-        // Controls row 2: Shuffle, Repeat, Subtitles
-        LinearLayout btnRow2 = new LinearLayout(this);
-        btnRow2.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow2.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams br2Lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        br2Lp.topMargin = UiHelper.dp(this, 2);
-        btnRow2.setLayoutParams(br2Lp);
-
-        shuffleBtn = makeBottomAction("Shuffle: OFF");
-        shuffleBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                settings.setShuffle(!settings.isShuffle());
-                refreshHeaderState();
-                showHud("Shuffle " + (settings.isShuffle() ? "ON" : "OFF"));
-            }
-        });
-        btnRow2.addView(shuffleBtn);
-
-        repeatBtn = makeBottomAction("Repeat: Off");
-        repeatBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { cycleRepeatMode(); }
-        });
-        btnRow2.addView(repeatBtn);
-
-        TextView subBtn = makeBottomAction("CC Subtitles");
-        subBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showSubtitleTrackDialog(); }
-        });
-        btnRow2.addView(subBtn);
-        bottomBar.addView(btnRow2);
-
         rootLayout.addView(bottomBar);
 
         // Floating Unlock button (shown when screen is locked)
@@ -782,8 +967,85 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         });
         rootLayout.addView(overlayContainer);
 
+        rootLayout.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                int top = 0;
+                int bottom = 0;
+                int left = 0;
+                int right = 0;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    Insets sys = insets.getInsets(
+                            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                    top = sys.top;
+                    bottom = sys.bottom;
+                    left = sys.left;
+                    right = sys.right;
+                } else {
+                    top = insets.getSystemWindowInsetTop();
+                    bottom = insets.getSystemWindowInsetBottom();
+                }
+                if (topBar != null) {
+                    topBar.setPadding(
+                            left + UiHelper.dp(PlayerActivity.this, 8),
+                            top + UiHelper.dp(PlayerActivity.this, 8),
+                            right + UiHelper.dp(PlayerActivity.this, 8),
+                            UiHelper.dp(PlayerActivity.this, 12));
+                }
+                if (bottomBar != null) {
+                    bottomBar.setPadding(
+                            left + UiHelper.dp(PlayerActivity.this, 12),
+                            UiHelper.dp(PlayerActivity.this, 12),
+                            right + UiHelper.dp(PlayerActivity.this, 12),
+                            bottom + UiHelper.dp(PlayerActivity.this, 12));
+                }
+                if (musicInfoDeck != null) {
+                    musicInfoDeck.setPadding(
+                            left + UiHelper.dp(PlayerActivity.this, 20),
+                            UiHelper.dp(PlayerActivity.this, 12),
+                            right + UiHelper.dp(PlayerActivity.this, 20),
+                            bottom + UiHelper.dp(PlayerActivity.this, 118));
+                }
+                return insets;
+            }
+        });
         setContentView(rootLayout);
+        UiHelper.enableFullDisplayWindow(this);
+        rootLayout.requestApplyInsets();
+        rootLayout.post(new Runnable() {
+            @Override public void run() { hideSystemBars(); }
+        });
         refreshHeaderState();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemBars();
+    }
+
+    private void showPlayerMoreMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        if (!isCurrentAudio()) {
+            menu.getMenu().add(0, 1, 0, "⟳  Rotate Screen");
+            menu.getMenu().add(0, 2, 1, "🔒  Lock Screen");
+            menu.getMenu().add(0, 3, 2, "✨  Video Enhance HD");
+        }
+        menu.getMenu().add(0, 4, 3, "⏱  Sleep Timer" + (sleepMinutes > 0 ? " (" + sleepMinutes + "m)" : ""));
+        menu.getMenu().add(0, 5, 4, "⚙  Player Settings");
+        menu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+            @Override
+            public boolean onMenuItemClick(MenuItem item) {
+                int id = item.getItemId();
+                if (id == 1) cycleOrientation();
+                else if (id == 2) setScreenLocked(true);
+                else if (id == 3) showVideoEnhanceOverlay();
+                else if (id == 4) showSleepTimerDialog();
+                else if (id == 5) startActivity(new Intent(PlayerActivity.this, SettingsActivity.class));
+                return true;
+            }
+        });
+        menu.show();
     }
 
     private TextView makeTopAction(String text) {
@@ -792,8 +1054,8 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         tv.setTextColor(Color.WHITE);
         tv.setTextSize(17);
         tv.setGravity(Gravity.CENTER);
-        tv.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 6),
-                UiHelper.dp(this, 8), UiHelper.dp(this, 6));
+        tv.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 6),
+                UiHelper.dp(this, 6), UiHelper.dp(this, 6));
         return tv;
     }
 
@@ -887,13 +1149,14 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                             wlp.screenBrightness = nb;
                             getWindow().setAttributes(wlp);
                             int pct = Math.round(nb * 100);
-                            showHud("☀ Brightness " + pct + "% " + makeBar(pct));
+                            showSwipeOsd(true, nb, pct);
                         } else {
                             int maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
                             int nv = Math.max(0, Math.min(maxVol, Math.round(startVolume + delta * maxVol)));
                             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nv, 0);
                             int pct = maxVol > 0 ? Math.round((nv * 100f) / maxVol) : 0;
-                            showHud("🔊 Volume " + pct + "% " + makeBar(pct));
+                            float frac = maxVol > 0 ? (nv / (float) maxVol) : 0f;
+                            showSwipeOsd(false, frac, pct);
                         }
                     }
                 }
@@ -907,6 +1170,18 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         gestureHudTv.setVisibility(View.VISIBLE);
         handler.removeCallbacks(hideHudRunnable);
         handler.postDelayed(hideHudRunnable, 950);
+    }
+
+    private void showSwipeOsd(boolean brightness, float fraction, int pct) {
+        if (swipeOsdView == null) return;
+        swipeOsdView.animate().cancel();
+        swipeOsdView.setAlpha(1f);
+        swipeOsdView.setState(brightness, fraction, pct);
+        if (swipeOsdView.getVisibility() != View.VISIBLE) {
+            swipeOsdView.setVisibility(View.VISIBLE);
+        }
+        handler.removeCallbacks(hideSwipeOsdRunnable);
+        handler.postDelayed(hideSwipeOsdRunnable, 950);
     }
 
     private void refreshHeaderState() {
@@ -924,27 +1199,100 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                 : UiHelper.borderedRectPx(this, Color.parseColor("#1D2436"), UiHelper.BORDER_SUBTLE, 1, 14));
 
         int step = settings.getSeekStepSec();
-        rwBtn.setText("-" + step + "s");
-        ffBtn.setText("+" + step + "s");
-        shuffleBtn.setText("Shuffle: " + (settings.isShuffle() ? "ON" : "OFF"));
-        shuffleBtn.setTextColor(settings.isShuffle() ? UiHelper.ACCENT : Color.WHITE);
-        repeatBtn.setText("Repeat: " + settings.getRepeatMode());
-        repeatBtn.setTextColor(SettingsStore.REPEAT_OFF.equals(settings.getRepeatMode()) ? Color.WHITE : UiHelper.ACCENT);
+        rwBtn.setText("⟲" + step);
+        ffBtn.setText(step + "⟳");
+        boolean shufOn = settings.isShuffle();
+        shuffleBtn.setText("🔀");
+        shuffleBtn.setTextColor(shufOn ? UiHelper.ACCENT : Color.parseColor("#94A3B8"));
+        shuffleBtn.setBackground(shufOn
+                ? UiHelper.borderedRectPx(this, UiHelper.ACCENT_DIM, UiHelper.ACCENT, 1, 21)
+                : UiHelper.borderedRectPx(this, Color.argb(160, 20, 25, 38), UiHelper.BORDER_SUBTLE, 1, 21));
+        String rep = settings.getRepeatMode();
+        boolean repOff = SettingsStore.REPEAT_OFF.equals(rep);
+        repeatBtn.setText(SettingsStore.REPEAT_ONE.equals(rep) ? "🔂" : "🔁");
+        repeatBtn.setTextColor(repOff ? Color.parseColor("#94A3B8") : UiHelper.ACCENT);
+        repeatBtn.setBackground(!repOff
+                ? UiHelper.borderedRectPx(this, UiHelper.ACCENT_DIM, UiHelper.ACCENT, 1, 21)
+                : UiHelper.borderedRectPx(this, Color.argb(160, 20, 25, 38), UiHelper.BORDER_SUBTLE, 1, 21));
+        if (enhanceBtn != null) {
+            String enh = settings.getVideoEnhancePreset();
+            enhanceBtn.setText(SettingsStore.ENH_STANDARD.equals(enh) ? "✨ HD" : "✨ " + enh);
+            enhanceBtn.setTextColor(SettingsStore.ENH_STANDARD.equals(enh) ? Color.WHITE : UiHelper.ACCENT);
+        }
         clockBatteryTv.setVisibility(settings.isShowClockBattery() ? View.VISIBLE : View.GONE);
+        if (music3dBtn != null) {
+            boolean sound3dOn = on && atmosEngine.isAtmos71Enabled();
+            music3dBtn.setText(sound3dOn ? "🎧 3D Sound: ON" : "🎧 3D Sound: OFF");
+            music3dBtn.setTextColor(sound3dOn
+                    ? (UiHelper.isLightTheme(this) ? Color.WHITE : UiHelper.BG_DARK)
+                    : Color.parseColor("#CBD5E1"));
+            music3dBtn.setBackground(sound3dOn
+                    ? UiHelper.roundRectPx(this, UiHelper.ACCENT, 18)
+                    : UiHelper.borderedRectPx(this, Color.argb(170, 20, 25, 38), UiHelper.BORDER_SUBTLE, 1, 18));
+        }
         if (musicAtmosChipTv != null) {
             musicAtmosChipTv.setText(on
-                    ? "⚡ Dolby Atmos" + ch + " • " + atmosEngine.getProfile() + " • " + atmosEngine.getSpeakerSummary()
-                    : "Dolby Atmos OFF (Tap to enable)");
+                    ? "⚡ " + atmosEngine.getProfile() + " • " + atmosEngine.getSpeakerSummary()
+                    : "⚡ Atmos Studio");
         }
+        refreshFavIcon();
+    }
+
+    private void toggle3dSound() {
+        boolean currentlyOn = atmosEngine.isAtmosEnabled() && atmosEngine.isAtmos71Enabled();
+        if (currentlyOn) {
+            atmosEngine.setAtmosEnabled(false);
+            showHud("🎧 3D Sound OFF");
+        } else {
+            atmosEngine.setAtmos71Enabled(true);
+            atmosEngine.setAtmosEnabled(true);
+            showHud("🎧 3D Sound ON (Dolby Atmos 7.1)");
+        }
+        refreshHeaderState();
+    }
+
+    private boolean isCurrentFav() {
+        if (playlistStore == null || currentIndex < 0 || currentIndex >= queueUris.size()) return false;
+        String uri = queueUris.get(currentIndex);
+        for (PlaylistStore.Playlist p : playlistStore.getAll()) {
+            if (PlaylistStore.ID_FAVOURITE.equals(p.id)) {
+                return p.videoUris.contains(uri);
+            }
+        }
+        return false;
+    }
+
+    private void refreshFavIcon() {
+        if (musicFavBtn == null) return;
+        boolean fav = isCurrentFav();
+        musicFavBtn.setText(fav ? "★" : "☆");
+        musicFavBtn.setTextColor(fav ? UiHelper.AMBER : Color.WHITE);
+    }
+
+    private void toggleCurrentFavourite() {
+        if (playlistStore == null || currentIndex < 0 || currentIndex >= queueUris.size()) return;
+        String uri = queueUris.get(currentIndex);
+        if (isCurrentFav()) {
+            playlistStore.removeVideoFromPlaylist(PlaylistStore.ID_FAVOURITE, uri);
+            showHud("Removed from Favourite");
+        } else {
+            playlistStore.addVideoToPlaylist(PlaylistStore.ID_FAVOURITE, uri);
+            showHud("Added to Favourite ★");
+        }
+        refreshFavIcon();
     }
 
     private void updateModeVisibility() {
         boolean audio = isCurrentAudio();
-        surfaceView.setVisibility(audio ? View.GONE : View.VISIBLE);
+        videoTextureView.setVisibility(audio ? View.GONE : View.VISIBLE);
         musicCardView.setVisibility(audio ? View.VISIBLE : View.GONE);
         aspectBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
+        if (audioTrackBtn != null) audioTrackBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
+        if (enhanceBtn != null) enhanceBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
+        if (subBtn != null) subBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
         if (audio) {
             setControlsVisible(true);
+            centerControls.setVisibility(View.GONE);
             musicTitleTv.setText(queueTitles.get(currentIndex));
             musicArtistTv.setText(queueArtists.get(currentIndex));
             if (musicUpNextTv != null) {
@@ -956,10 +1304,13 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                     musicUpNextTv.setVisibility(View.GONE);
                 }
             }
+            refreshFavIcon();
             VideoItem dummy = new VideoItem();
             dummy.isAudio = true;
             dummy.uriString = queueUris.get(currentIndex);
-            ThumbnailLoader.load(this, dummy, musicArtIv);
+            dummy.albumId = (currentIndex >= 0 && currentIndex < queueAlbumIds.size())
+                    ? queueAlbumIds.get(currentIndex) : 0L;
+            ThumbnailLoader.loadFullArt(this, dummy, musicArtIv);
         }
     }
 
@@ -984,21 +1335,17 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private void applyConfiguredOrientation() {
         if (manualRotateState == 1) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            rotateBtn.setText("⟳ Land");
             return;
         } else if (manualRotateState == 2) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-            rotateBtn.setText("⟳ Port");
             return;
         }
 
         String mode = settings.getRotateMode();
         if (SettingsStore.ROTATE_LANDSCAPE.equals(mode)) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            rotateBtn.setText("⟳ Land");
         } else if (SettingsStore.ROTATE_PORTRAIT.equals(mode)) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-            rotateBtn.setText("⟳ Port");
         } else if (SettingsStore.ROTATE_MATCH_VIDEO.equals(mode)) {
             if (!isCurrentAudio() && isPrepared && videoWidth > videoHeight) {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
@@ -1007,10 +1354,8 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
             } else {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
             }
-            rotateBtn.setText("⟳ Auto");
         } else {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
-            rotateBtn.setText("⟳ Auto");
         }
     }
 
@@ -1040,8 +1385,8 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         mediaPlayer = new MediaPlayer();
         try {
             mediaPlayer.setAudioAttributes(DolbyAudioEngine.buildMediaAudioAttributes(audio));
-            if (!audio && surfaceReady) {
-                mediaPlayer.setDisplay(surfaceHolder);
+            if (!audio && surfaceReady && videoSurface != null) {
+                mediaPlayer.setSurface(videoSurface);
             }
             mediaPlayer.setDataSource(this, uri);
             mediaPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
@@ -1052,6 +1397,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                         videoWidth = Math.max(1, mp.getVideoWidth());
                         videoHeight = Math.max(1, mp.getVideoHeight());
                         updateSurfaceSize();
+                        applyVideoEnhanceFilter();
                         if (manualRotateState == 0 && SettingsStore.ROTATE_MATCH_VIDEO.equals(settings.getRotateMode())) {
                             applyConfiguredOrientation();
                         }
@@ -1069,6 +1415,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                     atmosEngine.attachToSession(mp.getAudioSessionId());
                     atmosEngine.applySpeakerBalance(mp);
                     applySpeed();
+                    requestAudioFocus();
                     mp.start();
                     updatePlayPauseLabels();
                     scheduleHideControls();
@@ -1246,25 +1593,30 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
 
         int outW;
         int outH;
-        float containerRatio = (float) containerW / (float) containerH;
-        if (aspectMode == ASPECT_FILL) {
-            if (targetRatio > containerRatio) {
-                outH = containerH;
-                outW = Math.round(containerH * targetRatio);
-            } else {
-                outW = containerW;
-                outH = Math.round(containerW / targetRatio);
-            }
+        if (aspectMode == ASPECT_FULL_STRETCH) {
+            outW = containerW;
+            outH = containerH;
         } else {
-            if (targetRatio > containerRatio) {
-                outW = containerW;
-                outH = Math.round(containerW / targetRatio);
+            float containerRatio = (float) containerW / (float) containerH;
+            if (aspectMode == ASPECT_CROP) {
+                if (targetRatio > containerRatio) {
+                    outH = containerH;
+                    outW = Math.round(containerH * targetRatio);
+                } else {
+                    outW = containerW;
+                    outH = Math.round(containerW / targetRatio);
+                }
             } else {
-                outH = containerH;
-                outW = Math.round(containerH * targetRatio);
+                if (targetRatio > containerRatio) {
+                    outW = containerW;
+                    outH = Math.round(containerW / targetRatio);
+                } else {
+                    outH = containerH;
+                    outW = Math.round(containerH * targetRatio);
+                }
             }
         }
-        surfaceView.setLayoutParams(new FrameLayout.LayoutParams(outW, outH, Gravity.CENTER));
+        videoTextureView.setLayoutParams(new FrameLayout.LayoutParams(outW, outH, Gravity.CENTER));
     }
 
     private void togglePlayPause() {
@@ -1274,6 +1626,11 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
             handler.removeCallbacks(hideControlsRunnable);
             setControlsVisible(true);
         } else {
+            int dur = Math.max(0, mediaPlayer.getDuration());
+            if (dur > 1000 && mediaPlayer.getCurrentPosition() >= dur - 800) {
+                mediaPlayer.seekTo(0);
+            }
+            requestAudioFocus();
             mediaPlayer.start();
             scheduleHideControls();
         }
@@ -1286,7 +1643,9 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
             playing = isPrepared && mediaPlayer != null && mediaPlayer.isPlaying();
         } catch (Exception ignored) {}
         playPauseCenterBtn.setText(playing ? "❚❚" : "▶");
-        playPauseSmallBtn.setText(playing ? "Pause" : "Play");
+        if (musicPlayPauseBtn != null) {
+            musicPlayPauseBtn.setText(playing ? "❚❚" : "▶");
+        }
 
         boolean keepScreen = isForeground && playing && !isCurrentAudio();
         if (keepScreen) {
@@ -1318,12 +1677,19 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
-    private static String makeBar(int pct) {
-        int filled = Math.max(0, Math.min(10, Math.round(pct / 10f)));
-        StringBuilder sb = new StringBuilder("[");
-        for (int i = 0; i < 10; i++) sb.append(i < filled ? "▮" : "▯");
-        sb.append("]");
-        return sb.toString();
+    private void updateSleepBtnLabel() {
+        if (sleepBtn == null) return;
+        if (sleepMinutes > 0) {
+            sleepBtn.setText("⏱" + sleepMinutes + "m");
+            sleepBtn.setTextSize(12);
+            sleepBtn.setTextColor(UiHelper.ACCENT);
+            sleepBtn.setTypeface(null, Typeface.BOLD);
+        } else {
+            sleepBtn.setText("⏱");
+            sleepBtn.setTextSize(17);
+            sleepBtn.setTextColor(Color.WHITE);
+            sleepBtn.setTypeface(null, Typeface.NORMAL);
+        }
     }
 
     private void showSleepTimerDialog() {
@@ -1338,10 +1704,10 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                         sleepMinutes = mins[which];
                         if (sleepMinutes > 0) {
                             handler.postDelayed(sleepStopRunnable, sleepMinutes * 60L * 1000L);
-                            if (sleepBtn != null) sleepBtn.setText("⏱" + sleepMinutes);
+                            updateSleepBtnLabel();
                             showHud("Sleep Timer: " + sleepMinutes + "m");
                         } else {
-                            if (sleepBtn != null) sleepBtn.setText("⏱");
+                            updateSleepBtnLabel();
                             showHud("Sleep Timer Off");
                         }
                     }
@@ -1403,9 +1769,9 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
 
     private void cycleAspect() {
         aspectMode = (aspectMode + 1) % ASPECT_LABELS.length;
-        aspectBtn.setText(ASPECT_LABELS[aspectMode]);
+        aspectBtn.setText("⛶ " + ASPECT_LABELS[aspectMode]);
         updateSurfaceSize();
-        showHud("Aspect: " + ASPECT_LABELS[aspectMode]);
+        showHud("Display: " + ASPECT_LABELS[aspectMode]);
         scheduleHideControls();
     }
 
@@ -1422,6 +1788,277 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         settings.setRepeatMode(next);
         refreshHeaderState();
         showHud("Repeat: " + next);
+    }
+
+    private void requestAudioFocus() {
+        if (audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                if (audioFocusRequest == null) {
+                    audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                            .setAudioAttributes(DolbyAudioEngine.buildMediaAudioAttributes(isCurrentAudio()))
+                            .setOnAudioFocusChangeListener(focusListener)
+                            .build();
+                }
+                audioManager.requestAudioFocus(audioFocusRequest);
+            } else {
+                audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void abandonAudioFocus() {
+        if (audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && audioFocusRequest != null) {
+                audioManager.abandonAudioFocusRequest(audioFocusRequest);
+            } else {
+                audioManager.abandonAudioFocus(focusListener);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void applyVideoEnhanceFilter() {
+        if (videoTextureView == null) return;
+        String preset = settings.getVideoEnhancePreset();
+        if (SettingsStore.ENH_STANDARD.equals(preset)
+                && settings.getVideoBrightness() == 0
+                && settings.getVideoContrastPct() == 100
+                && settings.getVideoSaturationPct() == 100
+                && settings.getVideoWarmth() == 0) {
+            videoTextureView.setLayerType(View.LAYER_TYPE_NONE, null);
+            return;
+        }
+        float bright = settings.getVideoBrightness(); // -40 .. +40
+        float contrast = settings.getVideoContrastPct() / 100f; // 0.75 .. 1.45
+        float sat = settings.getVideoSaturationPct() / 100f; // 0.60 .. 1.60
+        float warmth = settings.getVideoWarmth(); // -25 .. +25
+
+        ColorMatrix cm = new ColorMatrix();
+        cm.setSaturation(sat);
+
+        float translate = (-0.5f * contrast + 0.5f) * 255f + bright * 1.5f;
+        float rScale = contrast + (warmth > 0 ? warmth * 0.005f : 0f);
+        float gScale = contrast;
+        float bScale = contrast + (warmth < 0 ? (-warmth) * 0.005f : (warmth > 0 ? -warmth * 0.004f : 0f));
+        ColorMatrix contrastWarmth = new ColorMatrix(new float[]{
+                rScale, 0, 0, 0, translate + Math.max(0f, warmth) * 0.6f,
+                0, gScale, 0, 0, translate,
+                0, 0, bScale, 0, translate + Math.max(0f, -warmth) * 0.6f,
+                0, 0, 0, 1, 0
+        });
+        cm.postConcat(contrastWarmth);
+        enhancePaint.setColorFilter(new ColorMatrixColorFilter(cm));
+        videoTextureView.setLayerType(View.LAYER_TYPE_HARDWARE, enhancePaint);
+    }
+
+    private void showVideoEnhanceOverlay() {
+        overlayContainer.removeAllViews();
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackground(UiHelper.borderedRectPx(
+                this, UiHelper.BG_CARD, UiHelper.ACCENT_DIM, 1, 16));
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = UiHelper.dp(this, 16);
+        box.setPadding(pad, pad, pad, pad);
+        box.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {}
+        });
+        scroll.addView(box);
+
+        TextView hdr = new TextView(this);
+        hdr.setText("✨ Video Enhance HD Studio");
+        hdr.setTextColor(UiHelper.TEXT_PRIMARY);
+        hdr.setTextSize(16);
+        hdr.setTypeface(null, Typeface.BOLD);
+        box.addView(hdr);
+
+        final TextView subTv = new TextView(this);
+        subTv.setText("Preset: " + settings.getVideoEnhancePreset() + " • Real-time GPU Picture Engine");
+        subTv.setTextColor(UiHelper.ACCENT);
+        subTv.setTextSize(11);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.bottomMargin = UiHelper.dp(this, 10);
+        subTv.setLayoutParams(sLp);
+        box.addView(subTv);
+
+        final TextView[] presetBtns = new TextView[SettingsStore.VIDEO_ENHANCE_PRESETS.length];
+        final SeekBar[] bars = new SeekBar[4];
+        final TextView[] valTvs = new TextView[4];
+
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r2Lp.topMargin = UiHelper.dp(this, 6);
+        row2.setLayoutParams(r2Lp);
+
+        for (int i = 0; i < SettingsStore.VIDEO_ENHANCE_PRESETS.length; i++) {
+            final String p = SettingsStore.VIDEO_ENHANCE_PRESETS[i];
+            TextView pill = UiHelper.makePill(this, p, p.equals(settings.getVideoEnhancePreset()));
+            pill.setTextSize(11);
+            pill.setPadding(UiHelper.dp(this, 4), UiHelper.dp(this, 6),
+                    UiHelper.dp(this, 4), UiHelper.dp(this, 6));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            boolean firstInRow = (i == 0 || i == 4);
+            if (!firstInRow) lp.leftMargin = UiHelper.dp(this, 4);
+            pill.setLayoutParams(lp);
+            presetBtns[i] = pill;
+            pill.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    settings.setVideoEnhancePreset(p);
+                    applyVideoEnhanceFilter();
+                    refreshHeaderState();
+                    syncEnhanceUi(presetBtns, bars, valTvs, subTv);
+                }
+            });
+            if (i < 4) row1.addView(pill);
+            else row2.addView(pill);
+        }
+        box.addView(row1);
+        box.addView(row2);
+
+        String[] names = {"Brightness", "Contrast", "HD Color Boost", "Warmth / Eye Care"};
+        int[] maxes = {80, 70, 100, 50};
+        final int[] offsets = {-40, 75, 60, -25};
+        int[] curVals = {
+                settings.getVideoBrightness() + 40,
+                settings.getVideoContrastPct() - 75,
+                settings.getVideoSaturationPct() - 60,
+                settings.getVideoWarmth() + 25
+        };
+
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            TextView lbl = new TextView(this);
+            lbl.setText(names[i]);
+            lbl.setTextColor(UiHelper.TEXT_SECONDARY);
+            lbl.setTextSize(12);
+            LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lLp.topMargin = UiHelper.dp(this, 10);
+            lbl.setLayoutParams(lLp);
+            box.addView(lbl);
+
+            LinearLayout slRow = new LinearLayout(this);
+            slRow.setOrientation(LinearLayout.HORIZONTAL);
+            slRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            SeekBar sb = new SeekBar(this);
+            sb.setMax(maxes[i]);
+            sb.setProgress(Math.max(0, Math.min(maxes[i], curVals[i])));
+            sb.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            bars[i] = sb;
+            slRow.addView(sb);
+
+            TextView valTv = new TextView(this);
+            valTv.setTextColor(UiHelper.ACCENT);
+            valTv.setTextSize(11);
+            valTv.setGravity(Gravity.END);
+            valTv.setLayoutParams(new LinearLayout.LayoutParams(
+                    UiHelper.dp(this, 48), ViewGroup.LayoutParams.WRAP_CONTENT));
+            valTvs[i] = valTv;
+            slRow.addView(valTv);
+            box.addView(slRow);
+
+            sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    if (fromUser) {
+                        int b = bars[0].getProgress() - 40;
+                        int c = bars[1].getProgress() + 75;
+                        int s = bars[2].getProgress() + 60;
+                        int w = bars[3].getProgress() - 25;
+                        settings.setCustomVideoEnhance(b, c, s, w);
+                        applyVideoEnhanceFilter();
+                        refreshHeaderState();
+                        syncEnhanceUi(presetBtns, bars, valTvs, subTv);
+                    }
+                }
+                @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+                @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+            });
+        }
+        syncEnhanceUi(presetBtns, bars, valTvs, subTv);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        brLp.topMargin = UiHelper.dp(this, 14);
+        btnRow.setLayoutParams(brLp);
+
+        android.widget.Button resetBtn = new android.widget.Button(this);
+        resetBtn.setText("Reset Standard");
+        resetBtn.setAllCaps(false);
+        resetBtn.setTextSize(12);
+        resetBtn.setTextColor(UiHelper.TEXT_PRIMARY);
+        resetBtn.setBackground(UiHelper.borderedRectPx(
+                this, UiHelper.BG_ELEVATED, UiHelper.ACCENT, 1, 10));
+        resetBtn.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 40), 1f));
+        resetBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                settings.setVideoEnhancePreset(SettingsStore.ENH_STANDARD);
+                applyVideoEnhanceFilter();
+                refreshHeaderState();
+                syncEnhanceUi(presetBtns, bars, valTvs, subTv);
+            }
+        });
+        btnRow.addView(resetBtn);
+
+        android.widget.Button doneBtn = new android.widget.Button(this);
+        doneBtn.setText("Done");
+        doneBtn.setAllCaps(false);
+        doneBtn.setTextSize(12);
+        doneBtn.setTextColor(UiHelper.isLightTheme(this) ? Color.WHITE : UiHelper.BG_DARK);
+        doneBtn.setBackground(UiHelper.roundRectPx(this, UiHelper.ACCENT, 10));
+        LinearLayout.LayoutParams dbLp = new LinearLayout.LayoutParams(
+                UiHelper.dp(this, 96), UiHelper.dp(this, 40));
+        dbLp.leftMargin = UiHelper.dp(this, 8);
+        doneBtn.setLayoutParams(dbLp);
+        doneBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { hideOverlay(); }
+        });
+        btnRow.addView(doneBtn);
+        box.addView(btnRow);
+
+        overlayContainer.addView(scroll, new FrameLayout.LayoutParams(
+                UiHelper.dp(this, 360), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        overlayContainer.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideControlsRunnable);
+    }
+
+    private void syncEnhanceUi(TextView[] presetBtns, SeekBar[] bars, TextView[] valTvs, TextView subTv) {
+        String active = settings.getVideoEnhancePreset();
+        subTv.setText("Preset: " + active + " • Real-time GPU Picture Engine");
+        for (int i = 0; i < SettingsStore.VIDEO_ENHANCE_PRESETS.length; i++) {
+            boolean sel = SettingsStore.VIDEO_ENHANCE_PRESETS[i].equals(active);
+            presetBtns[i].setTextColor(sel
+                    ? (UiHelper.isLightTheme(this) ? Color.WHITE : UiHelper.BG_DARK)
+                    : UiHelper.TEXT_SECONDARY);
+            presetBtns[i].setBackground(sel
+                    ? UiHelper.roundRectPx(this, UiHelper.ACCENT, 18)
+                    : UiHelper.borderedRectPx(this, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 18));
+        }
+        int b = settings.getVideoBrightness();
+        int c = settings.getVideoContrastPct();
+        int s = settings.getVideoSaturationPct();
+        int w = settings.getVideoWarmth();
+        if (bars[0].getProgress() != b + 40) bars[0].setProgress(b + 40);
+        if (bars[1].getProgress() != c - 75) bars[1].setProgress(c - 75);
+        if (bars[2].getProgress() != s - 60) bars[2].setProgress(s - 60);
+        if (bars[3].getProgress() != w + 25) bars[3].setProgress(w + 25);
+        valTvs[0].setText((b >= 0 ? "+" : "") + b);
+        valTvs[1].setText(c + "%");
+        valTvs[2].setText(s + "%");
+        valTvs[3].setText((w >= 0 ? "+" : "") + w);
     }
 
     private void showAtmosOverlay() {
@@ -1506,6 +2143,8 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private void setScreenLocked(boolean locked) {
         isScreenLocked = locked;
         if (locked) {
+            handler.removeCallbacks(hideSwipeOsdRunnable);
+            if (swipeOsdView != null) swipeOsdView.setVisibility(View.GONE);
             setControlsVisible(false);
             showUnlockButtonTemporarily();
             showHud("Screen Locked");
@@ -1527,13 +2166,18 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
 
     private void setControlsVisible(final boolean visible) {
         controlsVisible = visible;
+        final boolean audio = isCurrentAudio();
         if (visible) {
             topBar.setVisibility(View.VISIBLE);
             bottomBar.setVisibility(View.VISIBLE);
-            centerControls.setVisibility(View.VISIBLE);
             topBar.animate().alpha(1f).setDuration(150).withEndAction(null).start();
             bottomBar.animate().alpha(1f).setDuration(150).withEndAction(null).start();
-            centerControls.animate().alpha(1f).setDuration(150).withEndAction(null).start();
+            if (!audio) {
+                centerControls.setVisibility(View.VISIBLE);
+                centerControls.animate().alpha(1f).setDuration(150).withEndAction(null).start();
+            } else {
+                centerControls.setVisibility(View.GONE);
+            }
         } else {
             topBar.animate().alpha(0f).setDuration(150).withEndAction(new Runnable() {
                 @Override public void run() { if (!controlsVisible) topBar.setVisibility(View.GONE); }
@@ -1542,7 +2186,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                 @Override public void run() { if (!controlsVisible) bottomBar.setVisibility(View.GONE); }
             }).start();
             centerControls.animate().alpha(0f).setDuration(150).withEndAction(new Runnable() {
-                @Override public void run() { if (!controlsVisible) centerControls.setVisibility(View.GONE); }
+                @Override public void run() { if (!controlsVisible || isCurrentAudio()) centerControls.setVisibility(View.GONE); }
             }).start();
         }
     }
@@ -1577,39 +2221,68 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
 
     @SuppressWarnings("deprecation")
     private void hideSystemBars() {
-        View decor = getWindow().getDecorView();
-        decor.setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        | View.SYSTEM_UI_FLAG_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                View decor = getWindow().getDecorView();
+                WindowInsetsController ctrl = decor != null ? decor.getWindowInsetsController() : null;
+                if (ctrl != null) {
+                    ctrl.setSystemBarsBehavior(
+                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    ctrl.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                }
+            } else {
+                View decor = getWindow().getDecorView();
+                decor.setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+            }
+        } catch (Throwable ignored) {}
     }
 
     @Override
-    public void surfaceCreated(SurfaceHolder holder) {
+    public void onSurfaceTextureAvailable(SurfaceTexture st, int width, int height) {
+        if (videoSurface != null) {
+            try { videoSurface.release(); } catch (Throwable ignored) {}
+        }
+        videoSurface = new Surface(st);
         surfaceReady = true;
         if (mediaPlayer == null && !isCurrentAudio()) {
             playAtIndex(currentIndex);
         } else if (!isCurrentAudio() && mediaPlayer != null) {
-            mediaPlayer.setDisplay(holder);
+            try { mediaPlayer.setSurface(videoSurface); } catch (Throwable ignored) {}
         }
     }
 
     @Override
-    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+    public void onSurfaceTextureSizeChanged(SurfaceTexture st, int width, int height) {
         updateSurfaceSize();
     }
 
     @Override
-    public void surfaceDestroyed(SurfaceHolder holder) {
+    public boolean onSurfaceTextureDestroyed(SurfaceTexture st) {
         surfaceReady = false;
+        if (mediaPlayer != null) {
+            try { mediaPlayer.setSurface(null); } catch (Throwable ignored) {}
+        }
+        if (videoSurface != null) {
+            try { videoSurface.release(); } catch (Throwable ignored) {}
+            videoSurface = null;
+        }
+        return true;
     }
 
+    @Override
+    public void onSurfaceTextureUpdated(SurfaceTexture st) {}
+
     private void releasePlayer() {
+        abandonAudioFocus();
         if (mediaPlayer != null) {
             try { if (mediaPlayer.isPlaying()) mediaPlayer.stop(); } catch (Exception ignored) {}
+            try { mediaPlayer.setSurface(null); } catch (Exception ignored) {}
             try { mediaPlayer.release(); } catch (Exception ignored) {}
             mediaPlayer = null;
         }
@@ -1624,6 +2297,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         handler.removeCallbacks(eqVisRunnable);
         handler.removeCallbacks(hideControlsRunnable);
         handler.removeCallbacks(hideHudRunnable);
+        handler.removeCallbacks(hideSwipeOsdRunnable);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         saveCurrentPosition();
         boolean keepPlaying = !settings.isZeroBackgroundBattery()
@@ -1652,5 +2326,194 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         handler.removeCallbacksAndMessages(null);
         releasePlayer();
         super.onDestroy();
+    }
+
+    /** Sleek frosted graphical vertical OSD for Brightness & Volume swipe gestures. */
+    private static final class SwipeOsdView extends View {
+        private final float density;
+        private boolean isBrightness = true;
+        private float level = 0.5f;
+        private int percent = 50;
+        private int gradHeight = -1;
+        private boolean gradBrightness = true;
+
+        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint knobPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint arcBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pctPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint subPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        private final RectF cardRect = new RectF();
+        private final RectF trackRect = new RectF();
+        private final RectF fillRect = new RectF();
+        private final RectF arcRect = new RectF();
+        private final Path trackPath = new Path();
+        private final Path speakerPath = new Path();
+
+        SwipeOsdView(Context ctx) {
+            super(ctx);
+            density = ctx.getResources().getDisplayMetrics().density;
+            bgPaint.setColor(Color.argb(220, 12, 17, 29));
+            borderPaint.setStyle(Paint.Style.STROKE);
+            borderPaint.setStrokeWidth(dp(1.25f));
+            trackBgPaint.setColor(Color.argb(46, 255, 255, 255));
+            trackBorderPaint.setStyle(Paint.Style.STROKE);
+            trackBorderPaint.setStrokeWidth(dp(0.8f));
+            trackBorderPaint.setColor(Color.argb(38, 255, 255, 255));
+            knobPaint.setColor(Color.WHITE);
+            iconPaint.setStrokeCap(Paint.Cap.ROUND);
+            iconPaint.setStrokeJoin(Paint.Join.ROUND);
+            arcBgPaint.setStyle(Paint.Style.STROKE);
+            arcBgPaint.setStrokeCap(Paint.Cap.ROUND);
+            arcBgPaint.setStrokeWidth(dp(2.0f));
+            arcBgPaint.setColor(Color.argb(45, 255, 255, 255));
+            pctPaint.setColor(Color.WHITE);
+            pctPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            pctPaint.setTextAlign(Paint.Align.CENTER);
+            pctPaint.setTextSize(dp(14.5f));
+            subPaint.setColor(Color.parseColor("#94A3B8"));
+            subPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            subPaint.setTextAlign(Paint.Align.CENTER);
+            subPaint.setTextSize(dp(9.2f));
+            subPaint.setLetterSpacing(0.08f);
+        }
+
+        private float dp(float v) {
+            return v * density;
+        }
+
+        void setState(boolean brightness, float fraction, int pct) {
+            isBrightness = brightness;
+            level = Math.max(0f, Math.min(1f, fraction));
+            percent = Math.max(0, Math.min(100, pct));
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            float pad = dp(1.5f);
+            float radius = dp(24f);
+            cardRect.set(pad, pad, w - pad, h - pad);
+            canvas.drawRoundRect(cardRect, radius, radius, bgPaint);
+
+            int accent = isBrightness
+                    ? Color.parseColor("#FBBF24")
+                    : (percent == 0 ? Color.parseColor("#F87171") : Color.parseColor("#22D3EE"));
+            borderPaint.setColor(Color.argb(115, Color.red(accent), Color.green(accent), Color.blue(accent)));
+            canvas.drawRoundRect(cardRect, radius, radius, borderPaint);
+
+            float cx = w * 0.5f;
+            float iconCy = dp(29f);
+            if (isBrightness) {
+                drawSunIcon(canvas, cx, iconCy, accent);
+            } else {
+                drawVolumeIcon(canvas, cx, iconCy, accent);
+            }
+
+            float trackW = dp(10f);
+            float trackTop = dp(55f);
+            float trackBottom = h - dp(47f);
+            float trackR = trackW * 0.5f;
+            trackRect.set(cx - trackR, trackTop, cx + trackR, trackBottom);
+            canvas.drawRoundRect(trackRect, trackR, trackR, trackBgPaint);
+            canvas.drawRoundRect(trackRect, trackR, trackR, trackBorderPaint);
+
+            if (level > 0.005f) {
+                int ih = (int) h;
+                if (gradHeight != ih || gradBrightness != isBrightness) {
+                    gradHeight = ih;
+                    gradBrightness = isBrightness;
+                    int cBottom = isBrightness ? Color.parseColor("#EA580C") : Color.parseColor("#0284C7");
+                    int cTop = isBrightness ? Color.parseColor("#FDE047") : Color.parseColor("#67E8F9");
+                    fillPaint.setShader(new LinearGradient(
+                            0f, trackBottom, 0f, trackTop, cBottom, cTop, Shader.TileMode.CLAMP));
+                }
+                float fillTop = trackBottom - (trackBottom - trackTop) * level;
+                trackPath.reset();
+                trackPath.addRoundRect(trackRect, trackR, trackR, Path.Direction.CW);
+                canvas.save();
+                canvas.clipPath(trackPath);
+                fillRect.set(trackRect.left, fillTop, trackRect.right, trackBottom);
+                canvas.drawRect(fillRect, fillPaint);
+                canvas.restore();
+
+                float knobY = Math.max(trackTop + dp(2f), Math.min(trackBottom - dp(2f), fillTop));
+                haloPaint.setColor(Color.argb(95, Color.red(accent), Color.green(accent), Color.blue(accent)));
+                canvas.drawCircle(cx, knobY, dp(9.5f), haloPaint);
+                canvas.drawCircle(cx, knobY, dp(5.2f), knobPaint);
+            }
+
+            String valStr = (!isBrightness && percent == 0) ? "MUTE" : (percent + "%");
+            canvas.drawText(valStr, cx, h - dp(23f), pctPaint);
+            canvas.drawText(isBrightness ? "BRIGHT" : "VOLUME", cx, h - dp(10.5f), subPaint);
+        }
+
+        private void drawSunIcon(Canvas canvas, float cx, float cy, int color) {
+            haloPaint.setColor(Color.argb((int) (28 + 48 * level), 251, 191, 36));
+            canvas.drawCircle(cx, cy, dp(15.5f), haloPaint);
+
+            iconPaint.setStyle(Paint.Style.FILL);
+            iconPaint.setColor(color);
+            canvas.drawCircle(cx, cy, dp(5.0f + 1.0f * level), iconPaint);
+
+            iconPaint.setStyle(Paint.Style.STROKE);
+            iconPaint.setStrokeWidth(dp(2.0f));
+            float rIn = dp(8.2f);
+            float rOut = dp(11.0f + 2.2f * level);
+            for (int i = 0; i < 8; i++) {
+                double rad = Math.toRadians(i * 45.0);
+                float cos = (float) Math.cos(rad);
+                float sin = (float) Math.sin(rad);
+                canvas.drawLine(cx + cos * rIn, cy + sin * rIn, cx + cos * rOut, cy + sin * rOut, iconPaint);
+            }
+        }
+
+        private void drawVolumeIcon(Canvas canvas, float cx, float cy, int color) {
+            haloPaint.setColor(Color.argb(percent == 0 ? 34 : 44,
+                    Color.red(color), Color.green(color), Color.blue(color)));
+            canvas.drawCircle(cx, cy, dp(15.5f), haloPaint);
+
+            float sx = percent == 0 ? (cx - dp(2f)) : (cx - dp(4.5f));
+            speakerPath.reset();
+            speakerPath.moveTo(sx - dp(8.5f), cy - dp(3.8f));
+            speakerPath.lineTo(sx - dp(3.5f), cy - dp(3.8f));
+            speakerPath.lineTo(sx + dp(2.8f), cy - dp(8.8f));
+            speakerPath.lineTo(sx + dp(2.8f), cy + dp(8.8f));
+            speakerPath.lineTo(sx - dp(3.5f), cy + dp(3.8f));
+            speakerPath.lineTo(sx - dp(8.5f), cy + dp(3.8f));
+            speakerPath.close();
+
+            iconPaint.setStyle(Paint.Style.FILL);
+            iconPaint.setColor(color);
+            canvas.drawPath(speakerPath, iconPaint);
+
+            iconPaint.setStyle(Paint.Style.STROKE);
+            iconPaint.setStrokeWidth(dp(2.1f));
+            if (percent == 0) {
+                canvas.drawLine(sx + dp(6.0f), cy - dp(3.6f), sx + dp(12.2f), cy + dp(3.6f), iconPaint);
+                canvas.drawLine(sx + dp(12.2f), cy - dp(3.6f), sx + dp(6.0f), cy + dp(3.6f), iconPaint);
+            } else {
+                float ox = sx + dp(2.2f);
+                float[] radii = {dp(5.6f), dp(9.4f), dp(13.2f)};
+                int[] thresholds = {1, 34, 68};
+                for (int i = 0; i < radii.length; i++) {
+                    float r = radii[i];
+                    arcRect.set(ox - r, cy - r, ox + r, cy + r);
+                    canvas.drawArc(arcRect, -42f, 84f, false,
+                            percent >= thresholds[i] ? iconPaint : arcBgPaint);
+                }
+            }
+        }
     }
 }

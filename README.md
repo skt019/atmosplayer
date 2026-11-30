@@ -3,7 +3,7 @@
 **AtmosPlay** is a lightweight, plain-Java Android video & music player featuring an integrated **Dolby Atmos 7.1** virtual surround audio engine, **7.1 Speaker Setup**, folder & playlist management, in-app media deletion, customizable themes, and **Zero Background Battery Saver**.
 
 - **Package:** `com.buddyapps.atmosplayer`
-- **Current Version:** `v2.6` (`versionCode 10`)
+- **Current Version:** `v3.5` (`versionCode 16`)
 - **Min SDK:** Android 8.0 (API 26) | **Target SDK:** API 36
 - **Developer:** Santosh Thakur (`skt019@gmail.com`)
 
@@ -12,7 +12,7 @@
 ## Download APK
 
 - **Latest Release:** [Releases Page](https://github.com/skt019/atmosplayer/releases/latest)
-- **Direct APK Download:** [AtmosPlay-v2.6.apk](https://github.com/skt019/atmosplayer/releases/latest/download/AtmosPlay-v2.6.apk)
+- **Direct APK Download:** [AtmosPlay-v3.5.apk](https://github.com/skt019/atmosplayer/releases/latest/download/AtmosPlay-v3.5.apk)
 
 ---
 
@@ -57,13 +57,18 @@
 | **v2.4** | Added **Video & Music Delete** (Settings bulk manager + item menu delete via `MediaStore.createDeleteRequest`), **Dolby Atmos 7.1 Speaker Setup** (presets + 8-channel `FL/FR/C/LFE/SL/SR/RL/RR` levels & L/R balance), **Zero Background Battery Saver**, and compact small-text Developer/Contact info directly under `Rescan Videos & Music` in the 3-dot menu (`versionCode 6`–`8`). |
 | **v2.5** | Added **ViewHolder list recycling**, **fling-aware thumbnail loading & negative-miss cache**, **160ms debounced search**, **fast-scroll**, **video Resume progress bar & badge**, **long-press & 1-tap Favourite (`★`)**, **Player Screen Lock (`🔒`)**, and **smooth control fade animations** (`versionCode 9`). |
 | **v2.6** | Fixed **first-song music playback** (starts audio without waiting for SurfaceView), added **in-memory queue transfer** for 1,000+ track playlists, **Pro Music Studio** (bundled HD studio artwork, live 5-bar equalizer visualizer, Dolby 7.1 status pill, Up Next preview), **Pro Video Player** (gradient scrims, Sleep Timer `⏱`, `0.5x–2.0x` speed, live seek & brightness/volume bar HUD), and automatic **What's New** popup on every app update (`versionCode 10`). |
+| **v3.0** | Upgraded **Digital Dolby Atmos 7.1 Virtualizer** (Auto 3D, Binaural 7.1, Transaural Stage modes, API 28+ `DynamicsProcessing` 3-band MBC & Limiter, Crystal Clarity exciter, `Cinema 7.1` profile), added real-time GPU **Video Enhance HD Studio** (`TextureView` + `ColorMatrix`: `HD Vivid`, `HDR Boost`, `Cinema Pro`, `Sports Crisp`, `Eye Care`, custom Brightness/Contrast/Color/Warmth), expanded to **12 App Themes**, and added **AudioFocus** handling + replay fixes (`versionCode 11`). |
+| **v3.1** | Redesigned **Music Player** like YouTube Music / Spotify with **full-screen HD album art** that updates per track, cinematic gradient scrim, 1-tap **Favourite (`★`)**, and a dedicated **`🎧 3D Sound: ON/OFF`** button directly on the Music Player screen (`versionCode 12`). |
+| **v3.2** | Fixed **`🎧 3D Sound: ON/OFF`** and **`⚡ 8/8 ch`** button tap interception (`touchLayer` ordering), fixed **full-screen Album Art loading** (`albumIds` + MediaStore URI lookup), moved **Prev / Play-Pause / Next** to upper circular icon buttons, redesigned **YouTube-style Video Player** (`TopBar` no longer squeezes title, `⛶ Fit/Full` on seekbar, quick `Audio / CC / Speed / Enhance HD / Timer / Queue` chips), and added full **Display Cutout & System Bar insets** so nothing crops at top/bottom (`versionCode 13`). |
+| **v3.3–3.4** | Fixed **Full-Screen Stretch (`Full`)** in Video Player so videos stretch cleanly to fill the display without cropping top/bottom edges (`Crop` mode added separately), added `android:max_aspect=2.8` + `resizeableActivity=true` + post-layout `WindowInsetsController` edge-to-edge full-screen across all activities (`versionCode 15`). |
+| **v3.5** | Moved **Timer (`⏱`)** & **Queue (`☰`)** to the **Top Bar** and removed bottom Timer & Audio options in Music Player; added custom frosted **Graphical Volume & Brightness OSD** (`SwipeOsdView` with vector sun/speaker waves & vertical gradient meter) (`versionCode 16`). |
 
 ---
 
 ## Project Structure
 
 - `AndroidManifest.xml` — App manifest and media/storage/audio permissions
-- `app.properties` — App version (`versionCode=8`, `versionName=2.4`, `minSdk=26`)
+- `app.properties` — App version (`versionCode=16`, `versionName=3.5`, `minSdk=26`)
 - `java/com/buddyapps/atmosplayer/`
   - `MainActivity.java` — Library tabs, search, menus, playlists, and media deletion
   - `PlayerActivity.java` — Video/music playback, gestures, overlays, and battery-aware lifecycle

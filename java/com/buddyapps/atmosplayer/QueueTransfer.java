@@ -11,6 +11,7 @@ public class QueueTransfer {
     public static ArrayList<String> titles;
     public static ArrayList<String> artists;
     public static boolean[] isAudioFlags;
+    public static long[] albumIds;
     public static int startIndex;
 
     public static void set(
@@ -18,11 +19,13 @@ public class QueueTransfer {
             ArrayList<String> t,
             ArrayList<String> a,
             boolean[] flags,
+            long[] albums,
             int idx) {
         uris = u;
         titles = t;
         artists = a;
         isAudioFlags = flags;
+        albumIds = albums;
         startIndex = idx;
     }
 
@@ -31,6 +34,7 @@ public class QueueTransfer {
         titles = null;
         artists = null;
         isAudioFlags = null;
+        albumIds = null;
         startIndex = 0;
     }
 }

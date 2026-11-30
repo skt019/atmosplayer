@@ -3,6 +3,7 @@ package com.buddyapps.atmosplayer;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.Context;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
@@ -52,14 +53,36 @@ public class ThumbnailLoader {
     }
 
     public static void load(final Context context, final VideoItem item, final ImageView target) {
-        final String key = item.uriString;
+        loadInternal(context, item, target, false);
+    }
+
+    public static void loadFullArt(final Context context, final VideoItem item, final ImageView target) {
+        loadInternal(context, item, target, true);
+    }
+
+    private static void loadInternal(
+            final Context context,
+            final VideoItem item,
+            final ImageView target,
+            final boolean fullRes) {
+        final String key = (fullRes ? "full:" : "") + item.uriString;
         target.setTag(key);
         Bitmap cached = CACHE.get(key);
         if (cached != null && !cached.isRecycled()) {
             target.setImageBitmap(cached);
             return;
         }
-        target.setImageDrawable(null);
+        if (fullRes) {
+            // Show fast list thumbnail immediately while full-res loads if available
+            Bitmap small = CACHE.get(item.uriString);
+            if (small != null && !small.isRecycled()) {
+                target.setImageBitmap(small);
+            } else {
+                target.setImageDrawable(null);
+            }
+        } else {
+            target.setImageDrawable(null);
+        }
         if (paused || flinging || NO_ART.contains(key)) return;
 
         EXECUTOR.execute(new Runnable() {
@@ -67,7 +90,7 @@ public class ThumbnailLoader {
             public void run() {
                 if (paused || flinging || !key.equals(target.getTag())) return;
                 Bitmap bmp = item.isAudio
-                        ? fetchAlbumArt(context.getApplicationContext(), item)
+                        ? fetchAlbumArt(context.getApplicationContext(), item, fullRes ? 1080 : 240)
                         : fetchVideoBitmap(context.getApplicationContext(), item);
                 if (bmp != null) {
                     CACHE.put(key, bmp);
@@ -80,7 +103,7 @@ public class ThumbnailLoader {
                             }
                         }
                     });
-                } else {
+                } else if (!fullRes) {
                     if (NO_ART.size() > 500) NO_ART.clear();
                     NO_ART.add(key);
                 }
@@ -88,14 +111,55 @@ public class ThumbnailLoader {
         });
     }
 
-    private static Bitmap fetchAlbumArt(Context context, VideoItem item) {
+    private static Bitmap fetchAlbumArt(Context context, VideoItem item, int targetDim) {
         ContentResolver cr = context.getContentResolver();
-        if (item.albumId > 0) {
+        MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+        try {
+            mmr.setDataSource(context, item.getUri());
+            byte[] pic = mmr.getEmbeddedPicture();
+            if (pic != null && pic.length > 0) {
+                if (targetDim <= 300) {
+                    BitmapFactory.Options o = new BitmapFactory.Options();
+                    o.inSampleSize = 2;
+                    Bitmap b = BitmapFactory.decodeByteArray(pic, 0, pic.length, o);
+                    if (b != null) return b;
+                }
+                Bitmap b = BitmapFactory.decodeByteArray(pic, 0, pic.length);
+                if (b != null) return b;
+            }
+        } catch (Exception ignored) {
+        } finally {
+            try { mmr.release(); } catch (Exception ignored) {}
+        }
+
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                Bitmap b = cr.loadThumbnail(item.getUri(), new Size(targetDim, targetDim), null);
+                if (b != null) return b;
+            } catch (Exception ignored) {}
+        }
+
+        long albumId = item.albumId;
+        if (albumId <= 0) {
+            Cursor c = null;
+            try {
+                c = cr.query(item.getUri(), new String[]{MediaStore.Audio.Media.ALBUM_ID}, null, null, null);
+                if (c != null && c.moveToFirst()) {
+                    albumId = c.getLong(0);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (c != null) c.close();
+            }
+        }
+
+        if (albumId > 0) {
             Uri albumArtUri = ContentUris.withAppendedId(
-                    Uri.parse("content://media/external/audio/albumart"), item.albumId);
+                    Uri.parse("content://media/external/audio/albumart"), albumId);
             if (Build.VERSION.SDK_INT >= 29) {
                 try {
-                    return cr.loadThumbnail(albumArtUri, new Size(240, 240), null);
+                    Bitmap b = cr.loadThumbnail(albumArtUri, new Size(targetDim, targetDim), null);
+                    if (b != null) return b;
                 } catch (Exception ignored) {}
             }
             try {
@@ -106,17 +170,6 @@ public class ThumbnailLoader {
                     if (b != null) return b;
                 }
             } catch (Exception ignored) {}
-        }
-        MediaMetadataRetriever mmr = new MediaMetadataRetriever();
-        try {
-            mmr.setDataSource(context, item.getUri());
-            byte[] pic = mmr.getEmbeddedPicture();
-            if (pic != null && pic.length > 0) {
-                return BitmapFactory.decodeByteArray(pic, 0, pic.length);
-            }
-        } catch (Exception ignored) {
-        } finally {
-            try { mmr.release(); } catch (Exception ignored) {}
         }
         return null;
     }

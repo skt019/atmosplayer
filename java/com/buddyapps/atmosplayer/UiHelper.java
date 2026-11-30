@@ -1,5 +1,6 @@
 package com.buddyapps.atmosplayer;
 
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -8,7 +9,10 @@ import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -64,6 +68,72 @@ public class UiHelper {
             TEXT_PRIMARY = Color.parseColor("#FAF5FF");
             TEXT_SECONDARY = Color.parseColor("#B5A7CC");
             BORDER_SUBTLE = Color.parseColor("#31244E");
+        } else if (SettingsStore.THEME_CRIMSON.equals(t)) {
+            BG_DARK = Color.parseColor("#12090C");
+            BG_CARD = Color.parseColor("#1E1015");
+            BG_ELEVATED = Color.parseColor("#2C1820");
+            BG_NAV = Color.parseColor("#160B0E");
+            ACCENT = Color.parseColor("#FB7185");
+            ACCENT_DIM = Color.parseColor("#4C1524");
+            PURPLE = Color.parseColor("#F43F5E");
+            TEXT_PRIMARY = Color.parseColor("#FFF1F2");
+            TEXT_SECONDARY = Color.parseColor("#C99CA4");
+            BORDER_SUBTLE = Color.parseColor("#3E1D27");
+        } else if (SettingsStore.THEME_EMERALD.equals(t)) {
+            BG_DARK = Color.parseColor("#07130E");
+            BG_CARD = Color.parseColor("#0E2219");
+            BG_ELEVATED = Color.parseColor("#153226");
+            BG_NAV = Color.parseColor("#091811");
+            ACCENT = Color.parseColor("#34D399");
+            ACCENT_DIM = Color.parseColor("#0E402E");
+            PURPLE = Color.parseColor("#2DD4BF");
+            TEXT_PRIMARY = Color.parseColor("#ECFDF5");
+            TEXT_SECONDARY = Color.parseColor("#93BFA9");
+            BORDER_SUBTLE = Color.parseColor("#1B4332");
+        } else if (SettingsStore.THEME_AMBER.equals(t)) {
+            BG_DARK = Color.parseColor("#140F08");
+            BG_CARD = Color.parseColor("#21180E");
+            BG_ELEVATED = Color.parseColor("#2F2316");
+            BG_NAV = Color.parseColor("#19120A");
+            ACCENT = Color.parseColor("#FBBF24");
+            ACCENT_DIM = Color.parseColor("#47300A");
+            PURPLE = Color.parseColor("#FB923C");
+            TEXT_PRIMARY = Color.parseColor("#FFFBEB");
+            TEXT_SECONDARY = Color.parseColor("#CBB894");
+            BORDER_SUBTLE = Color.parseColor("#44321D");
+        } else if (SettingsStore.THEME_CYBER.equals(t)) {
+            BG_DARK = Color.parseColor("#090814");
+            BG_CARD = Color.parseColor("#131126");
+            BG_ELEVATED = Color.parseColor("#1D1A38");
+            BG_NAV = Color.parseColor("#0D0B1C");
+            ACCENT = Color.parseColor("#00F5D4");
+            ACCENT_DIM = Color.parseColor("#0A3F42");
+            PURPLE = Color.parseColor("#FF4ECD");
+            TEXT_PRIMARY = Color.parseColor("#F5F7FF");
+            TEXT_SECONDARY = Color.parseColor("#A5A4D4");
+            BORDER_SUBTLE = Color.parseColor("#2E2859");
+        } else if (SettingsStore.THEME_COBALT.equals(t)) {
+            BG_DARK = Color.parseColor("#060D1F");
+            BG_CARD = Color.parseColor("#0D1836");
+            BG_ELEVATED = Color.parseColor("#15244E");
+            BG_NAV = Color.parseColor("#081026");
+            ACCENT = Color.parseColor("#60A5FA");
+            ACCENT_DIM = Color.parseColor("#163264");
+            PURPLE = Color.parseColor("#38BDF8");
+            TEXT_PRIMARY = Color.parseColor("#EFF6FF");
+            TEXT_SECONDARY = Color.parseColor("#93AED6");
+            BORDER_SUBTLE = Color.parseColor("#213569");
+        } else if (SettingsStore.THEME_ROSEGOLD.equals(t)) {
+            BG_DARK = Color.parseColor("#161013");
+            BG_CARD = Color.parseColor("#23191E");
+            BG_ELEVATED = Color.parseColor("#31232A");
+            BG_NAV = Color.parseColor("#1A1317");
+            ACCENT = Color.parseColor("#F9A8D4");
+            ACCENT_DIM = Color.parseColor("#4A2237");
+            PURPLE = Color.parseColor("#FDBA74");
+            TEXT_PRIMARY = Color.parseColor("#FDF2F8");
+            TEXT_SECONDARY = Color.parseColor("#C7A8B7");
+            BORDER_SUBTLE = Color.parseColor("#422D38");
         } else if (SettingsStore.THEME_LIGHT.equals(t)) {
             BG_DARK = Color.parseColor("#F3F6FA");
             BG_CARD = Color.parseColor("#FFFFFF");
@@ -75,6 +145,17 @@ public class UiHelper {
             TEXT_PRIMARY = Color.parseColor("#0F172A");
             TEXT_SECONDARY = Color.parseColor("#475569");
             BORDER_SUBTLE = Color.parseColor("#CBD5E1");
+        } else if (SettingsStore.THEME_LAVENDER.equals(t)) {
+            BG_DARK = Color.parseColor("#F5F3FF");
+            BG_CARD = Color.parseColor("#FFFFFF");
+            BG_ELEVATED = Color.parseColor("#EDE9FE");
+            BG_NAV = Color.parseColor("#FAF8FF");
+            ACCENT = Color.parseColor("#7C3AED");
+            ACCENT_DIM = Color.parseColor("#DDD6FE");
+            PURPLE = Color.parseColor("#EC4899");
+            TEXT_PRIMARY = Color.parseColor("#1E1B4B");
+            TEXT_SECONDARY = Color.parseColor("#5B5482");
+            BORDER_SUBTLE = Color.parseColor("#C4B5FD");
         } else { // Midnight Dark
             BG_DARK = Color.parseColor("#0B0D14");
             BG_CARD = Color.parseColor("#141926");
@@ -90,7 +171,8 @@ public class UiHelper {
     }
 
     public static boolean isLightTheme(Context ctx) {
-        return SettingsStore.THEME_LIGHT.equals(new SettingsStore(ctx).getTheme());
+        String t = new SettingsStore(ctx).getTheme();
+        return SettingsStore.THEME_LIGHT.equals(t) || SettingsStore.THEME_LAVENDER.equals(t);
     }
 
     public static int dp(Context ctx, int dp) {
@@ -154,36 +236,81 @@ public class UiHelper {
         return v;
     }
 
+    public static void enableFullDisplayWindow(final Activity activity) {
+        if (activity == null) return;
+        try {
+            final Window w = activity.getWindow();
+            if (w == null) return;
+            if (Build.VERSION.SDK_INT >= 28) {
+                WindowManager.LayoutParams lp = w.getAttributes();
+                lp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                w.setAttributes(lp);
+            }
+            w.setStatusBarColor(Color.TRANSPARENT);
+            w.setNavigationBarColor(Color.TRANSPARENT);
+            if (Build.VERSION.SDK_INT >= 30) {
+                w.setDecorFitsSystemWindows(false);
+                final View decor = w.getDecorView();
+                if (decor != null) {
+                    decor.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                WindowInsetsController ctrl = decor.getWindowInsetsController();
+                                if (ctrl != null) {
+                                    int flag = isLightTheme(activity)
+                                            ? WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                                            : 0;
+                                    ctrl.setSystemBarsAppearance(flag,
+                                            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+                                }
+                            } catch (Throwable ignored) {}
+                        }
+                    });
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
     public static void applySystemBarInsets(final View rootView, final View topView, final View bottomView) {
         rootView.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                 int top = 0;
                 int bottom = 0;
+                int left = 0;
+                int right = 0;
                 if (Build.VERSION.SDK_INT >= 30) {
-                    Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
+                    Insets sys = insets.getInsets(
+                            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                     top = sys.top;
                     bottom = sys.bottom;
+                    left = sys.left;
+                    right = sys.right;
                 } else {
                     top = insets.getSystemWindowInsetTop();
                     bottom = insets.getSystemWindowInsetBottom();
                 }
                 if (topView != null) {
                     topView.setPadding(
-                            topView.getPaddingLeft(),
+                            left + dp(rootView.getContext(), 12),
                             top + dp(rootView.getContext(), 10),
-                            topView.getPaddingRight(),
+                            right + dp(rootView.getContext(), 10),
                             dp(rootView.getContext(), 10));
                 }
                 if (bottomView != null) {
                     bottomView.setPadding(
-                            bottomView.getPaddingLeft(),
+                            left + dp(rootView.getContext(), 6),
                             dp(rootView.getContext(), 6),
-                            bottomView.getPaddingRight(),
-                            bottom + dp(rootView.getContext(), 6));
+                            right + dp(rootView.getContext(), 6),
+                            bottom + dp(rootView.getContext(), 8));
                 }
                 return insets;
             }
         });
+        rootView.requestApplyInsets();
     }
 }
