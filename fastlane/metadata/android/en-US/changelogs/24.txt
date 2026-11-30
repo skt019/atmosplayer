@@ -1,0 +1,5 @@
+iPlay v4.3:
+- Private Vault Playlist (🔒 Private): Set a 4-digit PIN password to lock 🔒 Private in the Playlists tab
+- Move to Private: Move any video into 🔒 Private so it disappears completely from Phone Gallery, File Managers & public library tabs
+- Restore or Delete Anytime: Unlock 🔒 Private with your 4-digit PIN to watch videos privately, restore back to Movies/iPlay, or change your 4-digit PIN
+- Includes Pop-up Floating Video (PiP), Seekbar Frame Previews & Dolby Atmos 7.1

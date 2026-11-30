@@ -14,6 +14,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -50,6 +52,7 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final int REQ_MEDIA_PERM = 2001;
     private static final int REQ_DELETE_MEDIA = 2002;
+    private static final int REQ_HIDE_TO_PRIVATE = 2003;
 
     private static final int TAB_RECENT = 0;
     private static final int TAB_FOLDERS = 1;
@@ -78,6 +81,7 @@ public class MainActivity extends Activity {
 
     private DolbyAudioEngine atmosEngine;
     private PlaylistStore playlistStore;
+    private PrivateVaultStore privateVault;
     private SettingsStore settings;
     private MediaRepository.LibraryData library = new MediaRepository.LibraryData();
 
@@ -93,7 +97,10 @@ public class MainActivity extends Activity {
     private FolderItem openedFolder = null;
     private FolderItem openedMusicFolder = null;
     private PlaylistStore.Playlist openedPlaylist = null;
+    private boolean privateUnlocked = false;
     private VideoItem pendingDeleteItem = null;
+    private final List<VideoItem> pendingPrivateSrcs = new ArrayList<>();
+    private final List<VideoItem> pendingPrivateVaultCopies = new ArrayList<>();
     private String searchQuery = "";
     private String appliedTheme = "";
     private boolean hasLoadedLibrary = false;
@@ -128,6 +135,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         atmosEngine = new DolbyAudioEngine(this);
         playlistStore = new PlaylistStore(this);
+        privateVault = new PrivateVaultStore(this);
         settings = new SettingsStore(this);
         appliedTheme = settings.getTheme();
         UiHelper.applyTheme(this);
@@ -143,8 +151,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 23;
-        String verName = "4.2";
+        int curCode = 24;
+        String verName = "4.3";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -190,9 +198,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Pop-up Video Player (PiP): Tap ⧉ or switch to another app while a video plays to shrink into a YouTube-style floating mini window with Prev / Play-Pause / Next controls.",
-                "• Seekbar Video Frame Preview: Dragging the video progress bar shows a live thumbnail frame preview + timestamp right above the timeline.",
-                "• Music Wave Seekbar, 3D Soundstage, 7.1 Surround Room Graphic, Background Playback & GitHub Auto-Update."
+                "• Private Vault Playlist (🔒 Private): Set a 4-digit PIN lock and move videos into 🔒 Private so they disappear from Gallery, File Managers & all other tabs.",
+                "• Restore or Delete Anytime: Unlock 🔒 Private with your 4-digit PIN to watch, restore videos back to phone storage, or change your PIN.",
+                "• Pop-up Video Player (PiP), Seekbar Frame Preview & Music Wave Visualizer included."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -845,6 +853,7 @@ public class MainActivity extends Activity {
         openedFolder = null;
         openedMusicFolder = null;
         openedPlaylist = null;
+        privateUnlocked = false;
         refreshNavStyle();
         rebuildSubHeader();
         rebuildVisibleRows();
@@ -901,7 +910,7 @@ public class MainActivity extends Activity {
                 }
                 if (openedPlaylist != null) {
                     PlaylistStore.Playlist matched = null;
-                    for (PlaylistStore.Playlist p : playlistStore.getAll()) {
+                    for (PlaylistStore.Playlist p : buildAllPlaylistCards()) {
                         if (p.id.equals(openedPlaylist.id)) { matched = p; break; }
                     }
                     openedPlaylist = matched;
@@ -1012,6 +1021,7 @@ public class MainActivity extends Activity {
 
         } else if (activeTab == TAB_PLAYLISTS) {
             if (openedPlaylist != null) {
+                final boolean isPrivate = PlaylistStore.ID_PRIVATE.equals(openedPlaylist.id);
                 LinearLayout bar = new LinearLayout(this);
                 bar.setOrientation(LinearLayout.HORIZONTAL);
                 bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -1020,6 +1030,7 @@ public class MainActivity extends Activity {
                 back.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         openedPlaylist = null;
+                        privateUnlocked = false;
                         rebuildSubHeader();
                         rebuildVisibleRows();
                     }
@@ -1027,7 +1038,7 @@ public class MainActivity extends Activity {
                 bar.addView(back);
 
                 TextView pname = new TextView(this);
-                pname.setText(openedPlaylist.name);
+                pname.setText(isPrivate ? "🔒 Private" : openedPlaylist.name);
                 pname.setTextColor(UiHelper.TEXT_PRIMARY);
                 pname.setTextSize(15);
                 pname.setTypeface(null, Typeface.BOLD);
@@ -1038,10 +1049,13 @@ public class MainActivity extends Activity {
                 pname.setLayoutParams(pnLp);
                 bar.addView(pname);
 
-                TextView addBtn = UiHelper.makePill(this, "+ Add", false);
+                TextView addBtn = UiHelper.makePill(this, isPrivate ? "+ Add Videos" : "+ Add", false);
                 addBtn.setVisibility(openedPlaylist.isSmart ? View.GONE : View.VISIBLE);
                 addBtn.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { showAddMediaToPlaylistDialog(openedPlaylist); }
+                    @Override public void onClick(View v) {
+                        if (isPrivate) showAddVideosToPrivateDialog();
+                        else showAddMediaToPlaylistDialog(openedPlaylist);
+                    }
                 });
                 bar.addView(addBtn);
 
@@ -1055,6 +1069,36 @@ public class MainActivity extends Activity {
                 });
                 bar.addView(playBtn);
                 subHeaderBox.addView(bar);
+
+                if (isPrivate) {
+                    LinearLayout privActions = new LinearLayout(this);
+                    privActions.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams paLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    paLp.topMargin = UiHelper.dp(this, 8);
+                    privActions.setLayoutParams(paLp);
+
+                    TextView lockBtn = UiHelper.makePill(this, "🔒 Lock Now", false);
+                    LinearLayout.LayoutParams lbLp = new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    lbLp.rightMargin = UiHelper.dp(this, 6);
+                    lockBtn.setLayoutParams(lbLp);
+                    lockBtn.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) { lockPrivateVault(); }
+                    });
+                    privActions.addView(lockBtn);
+
+                    TextView pinBtn = UiHelper.makePill(this, "🔑 Change 4-Digit PIN", false);
+                    pinBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    pinBtn.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            showSetPinDialog(true, null);
+                        }
+                    });
+                    privActions.addView(pinBtn);
+                    subHeaderBox.addView(privActions);
+                }
             } else {
                 LinearLayout bar = new LinearLayout(this);
                 bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -1255,6 +1299,15 @@ public class MainActivity extends Activity {
         shorts.isSmart = true;
         ordered.add(shorts);
 
+        PlaylistStore.Playlist priv = new PlaylistStore.Playlist();
+        priv.id = PlaylistStore.ID_PRIVATE;
+        priv.name = "Private";
+        priv.subtitle = privateUnlocked
+                ? "Unlocked • Hidden from phone"
+                : (privateVault.hasPin() ? "4-Digit PIN Locked" : "Set 4-Digit PIN to Hide Videos");
+        priv.isSmart = false;
+        ordered.add(priv);
+
         ordered.addAll(others);
         return ordered;
     }
@@ -1264,6 +1317,13 @@ public class MainActivity extends Activity {
         if (p == null) return out;
         if (PlaylistStore.ID_MOVIE.equals(p.id)) return getSmartMovies();
         if (PlaylistStore.ID_SHORT.equals(p.id)) return getSmartShorts();
+        if (PlaylistStore.ID_PRIVATE.equals(p.id)) {
+            if (!privateUnlocked) return out;
+            for (VideoItem v : privateVault.getVaultItems()) {
+                if (matchesSearch(v)) out.add(v);
+            }
+            return out;
+        }
         for (String uri : p.videoUris) {
             VideoItem v = library.byUri.get(uri);
             if (v != null && matchesSearch(v)) out.add(v);
@@ -1351,9 +1411,13 @@ public class MainActivity extends Activity {
         } else if (activeTab == TAB_PLAYLISTS) {
             if (openedPlaylist != null) {
                 displayRows.addAll(getPlaylistMedia(openedPlaylist));
-                emptyTv.setText(openedPlaylist.isSmart
-                        ? "No matching videos found for " + openedPlaylist.name
-                        : "Playlist is empty. Tap + Add to add videos or songs.");
+                if (PlaylistStore.ID_PRIVATE.equals(openedPlaylist.id)) {
+                    emptyTv.setText("Private vault is empty. Tap + Add Videos or use ⋮ -> Move to Private on any video.");
+                } else {
+                    emptyTv.setText(openedPlaylist.isSmart
+                            ? "No matching videos found for " + openedPlaylist.name
+                            : "Playlist is empty. Tap + Add to add videos or songs.");
+                }
             } else {
                 for (PlaylistStore.Playlist p : buildAllPlaylistCards()) {
                     if (searchQuery.isEmpty() || p.name.toLowerCase().contains(searchQuery)) {
@@ -1414,17 +1478,29 @@ public class MainActivity extends Activity {
     }
 
     private void showMediaMenu(final VideoItem item, final List<VideoItem> contextQueue, final int idx) {
+        final boolean inPrivate = activeTab == TAB_PLAYLISTS
+                && openedPlaylist != null
+                && PlaylistStore.ID_PRIVATE.equals(openedPlaylist.id);
         final boolean isFav = isInFavourite(item.uriString);
         List<String> opts = new ArrayList<>();
         opts.add(item.isAudio ? "Play Song" : "Play Video");
-        opts.add(isFav ? "★ Remove from Favourite" : "★ Add to Favourite");
-        opts.add("Add to Playlist");
-        if (activeTab == TAB_PLAYLISTS && openedPlaylist != null && !openedPlaylist.isSmart) {
-            opts.add("Remove from Playlist");
-        }
-        opts.add("File Info");
-        if (settings.isAllowMediaDelete()) {
-            opts.add("Delete from Device");
+        if (inPrivate) {
+            opts.add("🔓 Restore to Phone");
+            opts.add("File Info");
+            opts.add("🗑 Delete Permanently");
+        } else {
+            opts.add(isFav ? "★ Remove from Favourite" : "★ Add to Favourite");
+            opts.add("Add to Playlist");
+            if (!item.isAudio) {
+                opts.add("🔒 Move to Private");
+            }
+            if (activeTab == TAB_PLAYLISTS && openedPlaylist != null && !openedPlaylist.isSmart) {
+                opts.add("Remove from Playlist");
+            }
+            opts.add("File Info");
+            if (settings.isAllowMediaDelete()) {
+                opts.add("Delete from Device");
+            }
         }
 
         final String[] arr = opts.toArray(new String[0]);
@@ -1436,6 +1512,12 @@ public class MainActivity extends Activity {
                         String choice = arr[which];
                         if ("Play Video".equals(choice) || "Play Song".equals(choice)) {
                             openPlayer(contextQueue, idx);
+                        } else if ("🔓 Restore to Phone".equals(choice)) {
+                            confirmRestoreFromPrivate(item);
+                        } else if ("🗑 Delete Permanently".equals(choice)) {
+                            confirmDeleteVaultItem(item);
+                        } else if ("🔒 Move to Private".equals(choice)) {
+                            confirmAndMoveSingleToPrivate(item);
                         } else if ("★ Add to Favourite".equals(choice)) {
                             playlistStore.addVideoToPlaylist(PlaylistStore.ID_FAVOURITE, item.uriString);
                             Toast.makeText(MainActivity.this, "Added to Favourite ★", Toast.LENGTH_SHORT).show();
@@ -1501,11 +1583,29 @@ public class MainActivity extends Activity {
                 reloadLibraryAsync(false);
             }
             pendingDeleteItem = null;
+        } else if (requestCode == REQ_HIDE_TO_PRIVATE) {
+            if (resultCode == RESULT_OK && !pendingPrivateVaultCopies.isEmpty()) {
+                privateVault.commitVaultItems(pendingPrivateVaultCopies);
+                MediaRepository.purgeItemsFromPlaylists(this, pendingPrivateSrcs);
+                int moved = pendingPrivateVaultCopies.size();
+                Toast.makeText(this,
+                        "Moved " + moved + (moved == 1 ? " video" : " videos") + " to 🔒 Private",
+                        Toast.LENGTH_LONG).show();
+                pendingPrivateSrcs.clear();
+                pendingPrivateVaultCopies.clear();
+                reloadLibraryAsync(false);
+            } else {
+                privateVault.discardUncommitted(pendingPrivateVaultCopies);
+                pendingPrivateSrcs.clear();
+                pendingPrivateVaultCopies.clear();
+                Toast.makeText(this, "Cancelled — video kept visible on phone", Toast.LENGTH_SHORT).show();
+            }
         }
     }
 
     private void reloadPlaylistState() {
-        if (openedPlaylist != null && !openedPlaylist.isSmart) {
+        if (openedPlaylist != null && !openedPlaylist.isSmart
+                && !PlaylistStore.ID_PRIVATE.equals(openedPlaylist.id)) {
             for (PlaylistStore.Playlist p : playlistStore.getAll()) {
                 if (p.id.equals(openedPlaylist.id)) { openedPlaylist = p; break; }
             }
@@ -1577,6 +1677,37 @@ public class MainActivity extends Activity {
     }
 
     private void showPlaylistMenu(final PlaylistStore.Playlist playlist) {
+        if (PlaylistStore.ID_PRIVATE.equals(playlist.id)) {
+            final List<String> privOpts = new ArrayList<>();
+            if (privateUnlocked) {
+                privOpts.add("Open Private Vault");
+                privOpts.add("Play All");
+                privOpts.add("Change 4-Digit PIN");
+                privOpts.add("Lock Private Vault");
+            } else {
+                privOpts.add(privateVault.hasPin() ? "🔓 Unlock with 4-Digit PIN" : "🔑 Set 4-Digit PIN & Open");
+            }
+            final String[] pArr = privOpts.toArray(new String[0]);
+            new AlertDialog.Builder(this)
+                    .setTitle("🔒 Private")
+                    .setItems(pArr, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            String ch = pArr[which];
+                            if ("Play All".equals(ch)) {
+                                openPlayer(getPlaylistMedia(playlist), 0);
+                            } else if ("Change 4-Digit PIN".equals(ch)) {
+                                showSetPinDialog(true, null);
+                            } else if ("Lock Private Vault".equals(ch)) {
+                                lockPrivateVault();
+                            } else {
+                                openPlaylistWithPinCheck(playlist);
+                            }
+                        }
+                    })
+                    .show();
+            return;
+        }
         final List<String> optList = new ArrayList<>();
         optList.add("Play All");
         if (!playlist.isSmart) {
@@ -2068,9 +2199,7 @@ public class MainActivity extends Activity {
                 card.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         if (h.boundPlaylist == null) return;
-                        openedPlaylist = h.boundPlaylist;
-                        rebuildSubHeader();
-                        rebuildVisibleRows();
+                        openPlaylistWithPinCheck(h.boundPlaylist);
                     }
                 });
                 h.wrapper.setTag(h);
@@ -2083,12 +2212,392 @@ public class MainActivity extends Activity {
             if (PlaylistStore.ID_FAVOURITE.equals(p.id)) sym = "★";
             else if (PlaylistStore.ID_MOVIE.equals(p.id)) sym = "🎬";
             else if (PlaylistStore.ID_SHORT.equals(p.id)) sym = "⚡";
+            else if (PlaylistStore.ID_PRIVATE.equals(p.id)) sym = privateUnlocked ? "🔓" : "🔒";
             h.icon.setText(sym);
             h.nameTv.setText(p.name);
-            String sub = (p.subtitle != null && !p.subtitle.isEmpty()) ? " • " + p.subtitle : "";
-            h.countTv.setText(getPlaylistMedia(p).size() + " items" + sub);
+            if (PlaylistStore.ID_PRIVATE.equals(p.id)) {
+                if (privateUnlocked) {
+                    h.countTv.setText(getPlaylistMedia(p).size() + " private videos • Unlocked");
+                } else {
+                    h.countTv.setText(privateVault.hasPin()
+                            ? "4-Digit PIN Protected • Tap to Unlock"
+                            : "Tap to set 4-Digit PIN");
+                }
+            } else {
+                String sub = (p.subtitle != null && !p.subtitle.isEmpty()) ? " • " + p.subtitle : "";
+                h.countTv.setText(getPlaylistMedia(p).size() + " items" + sub);
+            }
             return h.wrapper;
         }
+    }
+
+    private void openPlaylistWithPinCheck(final PlaylistStore.Playlist playlist) {
+        if (!PlaylistStore.ID_PRIVATE.equals(playlist.id)) {
+            openedPlaylist = playlist;
+            rebuildSubHeader();
+            rebuildVisibleRows();
+            return;
+        }
+        if (!privateVault.hasPin()) {
+            showSetPinDialog(false, new Runnable() {
+                @Override public void run() {
+                    privateUnlocked = true;
+                    openedPlaylist = playlist;
+                    rebuildSubHeader();
+                    rebuildVisibleRows();
+                }
+            });
+        } else if (!privateUnlocked) {
+            showEnterPinDialog(new Runnable() {
+                @Override public void run() {
+                    privateUnlocked = true;
+                    openedPlaylist = playlist;
+                    rebuildSubHeader();
+                    rebuildVisibleRows();
+                }
+            });
+        } else {
+            openedPlaylist = playlist;
+            rebuildSubHeader();
+            rebuildVisibleRows();
+        }
+    }
+
+    private void lockPrivateVault() {
+        privateUnlocked = false;
+        if (openedPlaylist != null && PlaylistStore.ID_PRIVATE.equals(openedPlaylist.id)) {
+            openedPlaylist = null;
+        }
+        Toast.makeText(this, "🔒 Private Vault Locked", Toast.LENGTH_SHORT).show();
+        rebuildSubHeader();
+        rebuildVisibleRows();
+    }
+
+    private EditText makeFourDigitPinInput(String hint) {
+        EditText et = new EditText(this);
+        et.setHint(hint);
+        et.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        et.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
+        et.setGravity(Gravity.CENTER);
+        et.setTextSize(20);
+        et.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        return et;
+    }
+
+    private void showSetPinDialog(final boolean changingExisting, final Runnable onReady) {
+        if (changingExisting && privateVault.hasPin()) {
+            showEnterPinDialog(new Runnable() {
+                @Override public void run() {
+                    showCreateNewPinDialog(true, onReady);
+                }
+            }, "Verify Current 4-Digit PIN");
+        } else {
+            showCreateNewPinDialog(false, onReady);
+        }
+    }
+
+    private void showCreateNewPinDialog(final boolean isChange, final Runnable onReady) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = UiHelper.dp(this, 18);
+        box.setPadding(pad, UiHelper.dp(this, 10), pad, UiHelper.dp(this, 6));
+
+        TextView msg = new TextView(this);
+        msg.setText(isChange
+                ? "Enter a new 4-digit PIN (0–9) for your 🔒 Private vault."
+                : "Create a 4-digit password to lock 🔒 Private. Videos moved here will be hidden from your phone.");
+        msg.setTextSize(13);
+        msg.setTextColor(UiHelper.TEXT_SECONDARY);
+        box.addView(msg);
+
+        final EditText pin1 = makeFourDigitPinInput("Enter 4-digit PIN");
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp1.topMargin = UiHelper.dp(this, 12);
+        box.addView(pin1, lp1);
+
+        final EditText pin2 = makeFourDigitPinInput("Confirm 4-digit PIN");
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp2.topMargin = UiHelper.dp(this, 8);
+        box.addView(pin2, lp2);
+
+        final TextView errTv = new TextView(this);
+        errTv.setTextColor(Color.parseColor("#FF6B6B"));
+        errTv.setTextSize(12);
+        errTv.setVisibility(View.GONE);
+        LinearLayout.LayoutParams eLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        eLp.topMargin = UiHelper.dp(this, 6);
+        box.addView(errTv, eLp);
+
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle(isChange ? "🔑 Change 4-Digit PIN" : "🔒 Set 4-Digit Private PIN")
+                .setView(box)
+                .setPositiveButton("Save PIN", null)
+                .setNegativeButton("Cancel", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String p1 = pin1.getText().toString().trim();
+                String p2 = pin2.getText().toString().trim();
+                if (!PrivateVaultStore.isValidFourDigitPin(p1)) {
+                    errTv.setText("PIN must be exactly 4 digits (0-9).");
+                    errTv.setVisibility(View.VISIBLE);
+                    return;
+                }
+                if (!p1.equals(p2)) {
+                    errTv.setText("Both PIN entries do not match.");
+                    errTv.setVisibility(View.VISIBLE);
+                    return;
+                }
+                privateVault.setPin(p1);
+                dlg.dismiss();
+                Toast.makeText(MainActivity.this,
+                        isChange ? "4-Digit PIN updated" : "4-Digit Private PIN set 🔒",
+                        Toast.LENGTH_SHORT).show();
+                if (onReady != null) onReady.run();
+            }
+        });
+    }
+
+    private void showEnterPinDialog(final Runnable onUnlocked) {
+        showEnterPinDialog(onUnlocked, "🔒 Unlock Private Playlist");
+    }
+
+    private void showEnterPinDialog(final Runnable onUnlocked, String title) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = UiHelper.dp(this, 18);
+        box.setPadding(pad, UiHelper.dp(this, 10), pad, UiHelper.dp(this, 6));
+
+        TextView msg = new TextView(this);
+        msg.setText("Enter your 4-digit password to continue.");
+        msg.setTextSize(13);
+        msg.setTextColor(UiHelper.TEXT_SECONDARY);
+        box.addView(msg);
+
+        final EditText pinEt = makeFourDigitPinInput("••••");
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = UiHelper.dp(this, 12);
+        box.addView(pinEt, lp);
+
+        final TextView errTv = new TextView(this);
+        errTv.setTextColor(Color.parseColor("#FF6B6B"));
+        errTv.setTextSize(12);
+        errTv.setVisibility(View.GONE);
+        LinearLayout.LayoutParams eLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        eLp.topMargin = UiHelper.dp(this, 6);
+        box.addView(errTv, eLp);
+
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(box)
+                .setPositiveButton("Unlock", null)
+                .setNegativeButton("Cancel", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String pin = pinEt.getText().toString().trim();
+                if (!PrivateVaultStore.isValidFourDigitPin(pin)) {
+                    errTv.setText("Enter a 4-digit PIN.");
+                    errTv.setVisibility(View.VISIBLE);
+                    return;
+                }
+                if (!privateVault.verifyPin(pin)) {
+                    errTv.setText("Incorrect 4-digit PIN. Try again.");
+                    errTv.setVisibility(View.VISIBLE);
+                    pinEt.setText("");
+                    return;
+                }
+                dlg.dismiss();
+                if (onUnlocked != null) onUnlocked.run();
+            }
+        });
+    }
+
+    private void confirmAndMoveSingleToPrivate(final VideoItem item) {
+        if (item == null || item.isAudio) return;
+        if (!privateVault.hasPin()) {
+            showSetPinDialog(false, new Runnable() {
+                @Override public void run() { confirmAndMoveSingleToPrivate(item); }
+            });
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("🔒 Move to Private")
+                .setMessage("\"" + item.title + "\" will be moved into your PIN-locked 🔒 Private playlist and removed from Gallery, File Manager & public tabs.")
+                .setPositiveButton("Move to Private", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        moveVideosToPrivate(Collections.singletonList(item));
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showAddVideosToPrivateDialog() {
+        final List<VideoItem> all = new ArrayList<>(library.recentVideos);
+        if (all.isEmpty()) {
+            Toast.makeText(this, "No public videos found on phone", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] labels = new String[all.size()];
+        final boolean[] checked = new boolean[all.size()];
+        for (int i = 0; i < all.size(); i++) {
+            VideoItem v = all.get(i);
+            labels[i] = v.title + " (" + v.folderName + " • " + VideoItem.formatDuration(v.durationMs) + ")";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("🔒 Move Videos to Private")
+                .setMultiChoiceItems(labels, checked, new DialogInterface.OnMultiChoiceClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which, boolean isChecked) {
+                        checked[which] = isChecked;
+                    }
+                })
+                .setPositiveButton("Hide in Private", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        List<VideoItem> picked = new ArrayList<>();
+                        for (int i = 0; i < all.size(); i++) {
+                            if (checked[i]) picked.add(all.get(i));
+                        }
+                        if (!picked.isEmpty()) {
+                            moveVideosToPrivate(picked);
+                        }
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void moveVideosToPrivate(final List<VideoItem> sources) {
+        if (sources == null || sources.isEmpty()) return;
+        if (!privateVault.hasPin()) {
+            showSetPinDialog(false, new Runnable() {
+                @Override public void run() { moveVideosToPrivate(sources); }
+            });
+            return;
+        }
+
+        final AlertDialog waitDlg = new AlertDialog.Builder(this)
+                .setTitle("🔒 Securing Video...")
+                .setMessage("Moving into PIN-locked Private Vault...")
+                .setCancelable(false)
+                .create();
+        waitDlg.show();
+
+        bgExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                final List<VideoItem> copiedSrcs = new ArrayList<>();
+                final List<VideoItem> vaultCopies = new ArrayList<>();
+                for (VideoItem src : sources) {
+                    VideoItem vc = privateVault.prepareVaultCopy(src);
+                    if (vc != null) {
+                        copiedSrcs.add(src);
+                        vaultCopies.add(vc);
+                    }
+                }
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (waitDlg.isShowing()) waitDlg.dismiss();
+                        if (vaultCopies.isEmpty()) {
+                            Toast.makeText(MainActivity.this,
+                                    "Could not copy video to Private Vault", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        pendingPrivateSrcs.clear();
+                        pendingPrivateSrcs.addAll(copiedSrcs);
+                        pendingPrivateVaultCopies.clear();
+                        pendingPrivateVaultCopies.addAll(vaultCopies);
+
+                        MediaRepository.requestDeleteMedia(
+                                MainActivity.this,
+                                copiedSrcs,
+                                REQ_HIDE_TO_PRIVATE,
+                                new MediaRepository.DeleteCallback() {
+                                    @Override
+                                    public void onComplete(int deletedCount) {
+                                        if (deletedCount > 0 && deletedCount >= pendingPrivateVaultCopies.size()) {
+                                            privateVault.commitVaultItems(pendingPrivateVaultCopies);
+                                            MediaRepository.purgeItemsFromPlaylists(MainActivity.this, pendingPrivateSrcs);
+                                            Toast.makeText(MainActivity.this,
+                                                    "Moved " + deletedCount + (deletedCount == 1 ? " video" : " videos") + " to 🔒 Private",
+                                                    Toast.LENGTH_LONG).show();
+                                            pendingPrivateSrcs.clear();
+                                            pendingPrivateVaultCopies.clear();
+                                            reloadLibraryAsync(false);
+                                        } else {
+                                            privateVault.discardUncommitted(pendingPrivateVaultCopies);
+                                            pendingPrivateSrcs.clear();
+                                            pendingPrivateVaultCopies.clear();
+                                            Toast.makeText(MainActivity.this,
+                                                    "Could not remove original file from public storage",
+                                                    Toast.LENGTH_LONG).show();
+                                        }
+                                    }
+                                });
+                    }
+                });
+            }
+        });
+    }
+
+    private void confirmRestoreFromPrivate(final VideoItem vaultItem) {
+        new AlertDialog.Builder(this)
+                .setTitle("🔓 Restore to Phone")
+                .setMessage("Restore \"" + vaultItem.title + "\" back to Movies/iPlay so it appears in Gallery and public library again?")
+                .setPositiveButton("Restore", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        final AlertDialog waitDlg = new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("🔓 Restoring Video...")
+                                .setMessage("Exporting to Movies/iPlay...")
+                                .setCancelable(false)
+                                .create();
+                        waitDlg.show();
+                        bgExecutor.execute(new Runnable() {
+                            @Override
+                            public void run() {
+                                final boolean ok = privateVault.restoreToPhoneSync(vaultItem);
+                                mainHandler.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (waitDlg.isShowing()) waitDlg.dismiss();
+                                        Toast.makeText(MainActivity.this,
+                                                ok ? "Restored to Movies/iPlay" : "Failed to restore video",
+                                                Toast.LENGTH_LONG).show();
+                                        if (ok) reloadLibraryAsync(false);
+                                    }
+                                });
+                            }
+                        });
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void confirmDeleteVaultItem(final VideoItem vaultItem) {
+        new AlertDialog.Builder(this)
+                .setTitle("🗑 Delete Permanently")
+                .setMessage("Delete \"" + vaultItem.title + "\" permanently from Private Vault? This cannot be undone.")
+                .setPositiveButton("Delete", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        privateVault.deleteVaultItem(vaultItem);
+                        Toast.makeText(MainActivity.this, "Deleted permanently", Toast.LENGTH_SHORT).show();
+                        rebuildSubHeader();
+                        rebuildVisibleRows();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     @Override
@@ -2103,6 +2612,7 @@ public class MainActivity extends Activity {
             rebuildVisibleRows();
         } else if (activeTab == TAB_PLAYLISTS && openedPlaylist != null) {
             openedPlaylist = null;
+            privateUnlocked = false;
             rebuildSubHeader();
             rebuildVisibleRows();
         } else {

@@ -176,14 +176,17 @@ public class ThumbnailLoader {
 
     @SuppressWarnings("deprecation")
     private static Bitmap fetchVideoBitmap(Context context, VideoItem item) {
+        Uri uri = item.getUri();
+        boolean isFileUri = "file".equalsIgnoreCase(uri.getScheme());
         ContentResolver cr = context.getContentResolver();
-        if (Build.VERSION.SDK_INT >= 29) {
+        if (!isFileUri && Build.VERSION.SDK_INT >= 29) {
             try {
-                return cr.loadThumbnail(item.getUri(), new Size(360, 220), null);
+                Bitmap b = cr.loadThumbnail(uri, new Size(360, 220), null);
+                if (b != null) return b;
             } catch (Exception ignored) {}
         }
         try {
-            if (item.id > 0) {
+            if (!isFileUri && item.id > 0) {
                 Bitmap b = MediaStore.Video.Thumbnails.getThumbnail(
                         cr, item.id, MediaStore.Video.Thumbnails.MINI_KIND, null);
                 if (b != null) return b;
@@ -191,7 +194,11 @@ public class ThumbnailLoader {
         } catch (Exception ignored) {}
         MediaMetadataRetriever mmr = new MediaMetadataRetriever();
         try {
-            mmr.setDataSource(context, item.getUri());
+            if (isFileUri && item.path != null && !item.path.isEmpty()) {
+                mmr.setDataSource(item.path);
+            } else {
+                mmr.setDataSource(context, uri);
+            }
             return mmr.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
         } catch (Exception ignored) {
             return null;

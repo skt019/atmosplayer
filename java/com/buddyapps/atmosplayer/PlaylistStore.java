@@ -19,6 +19,7 @@ public class PlaylistStore {
     public static final String ID_FAVOURITE = "favorites";
     public static final String ID_MOVIE = "smart_movies";
     public static final String ID_SHORT = "smart_shorts";
+    public static final String ID_PRIVATE = "private_vault";
 
     public static class Playlist {
         public String id;

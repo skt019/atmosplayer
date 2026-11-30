@@ -7,7 +7,7 @@
 **iPlay** is a modern, lightweight Android video & music player featuring an integrated **Dolby Atmos 7.1** virtual surround audio engine with a live **7.1 Room Surround Visualizer**, **Music Player 3D Virtual Soundstage**, **Background Music Playback** with notification & lock-screen controls, **Video Enhance HD Studio**, **Direct GitHub Auto-Update**, customizable themes, and **Zero Background Battery Saver**.
 
 - **App Name:** `iPlay` (`com.buddyapps.atmosplayer`)
-- **Current Version:** `v4.2` (`versionCode 23`)
+- **Current Version:** `v4.3` (`versionCode 24`)
 - **Min SDK:** Android 8.0 (API 26) | **Target SDK:** API 36
 - **Developer:** Santosh Thakur (`skt019@gmail.com`)
 
@@ -17,7 +17,7 @@
 
 - **Official Website:** [https://skt019.github.io/iPlay/](https://skt019.github.io/iPlay/)
 - **Latest Release:** [Releases Page](https://github.com/skt019/iPlay/releases/latest)
-- **Direct APK Download:** [iPlay-v4.2.apk](https://github.com/skt019/iPlay/releases/latest/download/iPlay-v4.2.apk)
+- **Direct APK Download:** [iPlay-v4.3.apk](https://github.com/skt019/iPlay/releases/latest/download/iPlay-v4.3.apk)
 - **Obtainium Config:** [`obtainium.json`](obtainium.json) · **Source URL for Obtainium:** `https://github.com/skt019/iPlay`
 - **License:** [MIT License](LICENSE)
 
@@ -30,7 +30,8 @@
 ## Key Features
 
 - **Media Library Hub (`MainActivity`):**
-  - Tabs for **Recent** (All, Downloads, 7 Days, Today), **Folders**, **Music**, **Playlists** (Smart + Custom), and **All Videos**.
+  - Tabs for **Recent** (All, Downloads, 7 Days, Today), **Folders**, **Music**, **Playlists** (Smart + Custom + **🔒 Private 4-Digit PIN Vault**), and **All Videos**.
+  - **🔒 Private Vault:** Lock private videos inside `🔒 Private` behind a 4-digit PIN—moved videos are stored internally so they stay hidden from phone Gallery, File Managers & public tabs, and can be restored anytime.
   - Live debounced search, sorting, scoped-storage media deletion, and live **Now-Playing Mini Bar** above navigation tabs.
 - **Full-Screen Video & Music Player (`PlayerActivity`):**
   - **Video Player:** YouTube-style UI with **Pop-up Floating Mini Video (PiP)** when switching apps (`⧉` + auto-PiP), **live Seekbar Thumbnail Frame Preview** while scrubbing, **Fit / Full (Stretch) / Crop / 16:9 / 4:3**, **Video Enhance HD Studio** (`HD Vivid`, `HDR Boost`, `Cinema Pro`, `Sports Crisp`, `Eye Care`, custom sliders), playback speed (`0.5x–2.0x`), subtitles, audio tracks, and custom frosted graphical **Volume & Brightness Swipe OSD**.
