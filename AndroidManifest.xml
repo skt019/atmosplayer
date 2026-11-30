@@ -20,7 +20,7 @@
         android:resizeableActivity="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="Iplay"
+        android:label="iPlay"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <meta-data

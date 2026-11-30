@@ -35,7 +35,7 @@ public class ApkFileProvider extends ContentProvider {
         Object[] row = new Object[cols.length];
         for (int i = 0; i < cols.length; i++) {
             if (OpenableColumns.DISPLAY_NAME.equals(cols[i])) {
-                row[i] = file != null ? file.getName() : "Iplay-update.apk";
+                row[i] = file != null ? file.getName() : "iPlay-update.apk";
             } else if (OpenableColumns.SIZE.equals(cols[i])) {
                 row[i] = (file != null && file.exists()) ? file.length() : 0L;
             } else {

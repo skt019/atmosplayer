@@ -298,7 +298,7 @@ public class SettingsActivity extends Activity {
         // 6. App Updates (Direct GitHub Releases)
         addSectionHeader("App Updates (GitHub)");
         addSwitchRow("Auto Update Check (GitHub)",
-                "Automatically check skt019/atmosplayer on GitHub and show update popup when a new APK is published",
+                "Automatically check skt019/iPlay on GitHub and show update popup when a new APK is published",
                 settings.isAutoUpdateEnabled(), new SwitchCb() {
                     @Override public void onToggle(boolean on) {
                         settings.setAutoUpdateEnabled(on);
@@ -326,7 +326,7 @@ public class SettingsActivity extends Activity {
         footer.setLayoutParams(fLp);
 
         TextView devTv = new TextView(this);
-        devTv.setText("Iplay v" + UpdateChecker.getInstalledVersionName(this) + "  •  Developer: Santosh Thakur");
+        devTv.setText("iPlay v" + UpdateChecker.getInstalledVersionName(this) + "  •  Developer: Santosh Thakur");
         devTv.setTextSize(10);
         devTv.setTextColor(UiHelper.TEXT_SECONDARY);
         devTv.setGravity(Gravity.CENTER);
@@ -349,7 +349,7 @@ public class SettingsActivity extends Activity {
         try {
             Intent email = new Intent(Intent.ACTION_SENDTO);
             email.setData(Uri.parse("mailto:skt019@gmail.com"));
-            email.putExtra(Intent.EXTRA_SUBJECT, "Iplay Feedback");
+            email.putExtra(Intent.EXTRA_SUBJECT, "iPlay Feedback");
             startActivity(email);
         } catch (Throwable t) {
             ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);

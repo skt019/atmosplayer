@@ -31,12 +31,12 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Checks GitHub Releases (skt019/atmosplayer) directly for newer APK packages,
+ * Checks GitHub Releases (skt019/iPlay) directly for newer APK packages,
  * prompts the user with an optional Update popup, and downloads & installs the APK.
  */
 public final class UpdateChecker {
     public static final String GITHUB_OWNER = "skt019";
-    public static final String GITHUB_REPO = "atmosplayer";
+    public static final String GITHUB_REPO = "iPlay";
     public static final String RELEASES_URL = "https://github.com/" + GITHUB_OWNER + "/" + GITHUB_REPO + "/releases";
     private static final String LATEST_API_URL =
             "https://api.github.com/repos/" + GITHUB_OWNER + "/" + GITHUB_REPO + "/releases/latest";
@@ -66,7 +66,7 @@ public final class UpdateChecker {
         if (activity == null) return;
         final Handler handler = new Handler(Looper.getMainLooper());
         if (manual) {
-            Toast.makeText(activity, "Checking GitHub for Iplay updates…", Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, "Checking GitHub for iPlay updates…", Toast.LENGTH_SHORT).show();
         }
         new Thread(new Runnable() {
             @Override
@@ -89,7 +89,7 @@ public final class UpdateChecker {
                             showUpdateDialog(activity, localVer, latest);
                         } else if (manual) {
                             Toast.makeText(activity,
-                                    "Iplay v" + localVer + " is already up to date!", Toast.LENGTH_SHORT).show();
+                                    "iPlay v" + localVer + " is already up to date!", Toast.LENGTH_SHORT).show();
                         }
                     }
                 });
@@ -116,7 +116,7 @@ public final class UpdateChecker {
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(10000);
             conn.setRequestProperty("Accept", "application/vnd.github+json");
-            conn.setRequestProperty("User-Agent", "Iplay-Android");
+            conn.setRequestProperty("User-Agent", "iPlay-Android");
             int code = conn.getResponseCode();
             if (code != 200) return null;
 
@@ -134,7 +134,7 @@ public final class UpdateChecker {
             info.versionName = cleanVersion(info.tagName);
             info.notes = obj.optString("body", "").trim();
             if (info.notes.isEmpty()) {
-                info.notes = "A new Iplay update is ready to download from GitHub.";
+                info.notes = "A new iPlay update is ready to download from GitHub.";
             }
             info.htmlUrl = obj.optString("html_url", RELEASES_URL);
 
@@ -205,7 +205,7 @@ public final class UpdateChecker {
         card.addView(badge);
 
         TextView hdr = new TextView(activity);
-        hdr.setText("Iplay v" + info.versionName + " Available");
+        hdr.setText("iPlay v" + info.versionName + " Available");
         hdr.setTextColor(UiHelper.TEXT_PRIMARY);
         hdr.setTextSize(17);
         hdr.setTypeface(null, Typeface.BOLD);
@@ -294,7 +294,7 @@ public final class UpdateChecker {
         if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
             new AlertDialog.Builder(activity)
                     .setTitle("Allow App Updates")
-                    .setMessage("Enable 'Allow from this source' so Iplay can install updates directly from GitHub.")
+                    .setMessage("Enable 'Allow from this source' so iPlay can install updates directly from GitHub.")
                     .setPositiveButton("Open Settings", new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface dialog, int which) {
@@ -325,7 +325,7 @@ public final class UpdateChecker {
         box.setPadding(pad, pad, pad, pad);
 
         final TextView titleTv = new TextView(activity);
-        titleTv.setText("Downloading Iplay v" + info.versionName + "…");
+        titleTv.setText("Downloading iPlay v" + info.versionName + "…");
         titleTv.setTextColor(UiHelper.TEXT_PRIMARY);
         titleTv.setTextSize(15);
         titleTv.setTypeface(null, Typeface.BOLD);
@@ -375,7 +375,7 @@ public final class UpdateChecker {
                         conn.setInstanceFollowRedirects(true);
                         conn.setConnectTimeout(15000);
                         conn.setReadTimeout(20000);
-                        conn.setRequestProperty("User-Agent", "Iplay-Android");
+                        conn.setRequestProperty("User-Agent", "iPlay-Android");
                         int code = conn.getResponseCode();
                         if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                             String next = conn.getHeaderField("Location");
@@ -395,8 +395,8 @@ public final class UpdateChecker {
 
                     File dir = new File(activity.getCacheDir(), "updates");
                     if (!dir.exists()) dir.mkdirs();
-                    File tmpFile = new File(dir, "Iplay-update.apk.tmp");
-                    outFile = new File(dir, "Iplay-update.apk");
+                    File tmpFile = new File(dir, "iPlay-update.apk.tmp");
+                    outFile = new File(dir, "iPlay-update.apk");
                     if (outFile.exists()) outFile.delete();
 
                     InputStream is = conn.getInputStream();

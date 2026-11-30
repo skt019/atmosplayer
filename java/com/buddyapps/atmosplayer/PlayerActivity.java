@@ -156,6 +156,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private TextView repeatBtn;
     private TextView shuffleBtn;
     private LinearLayout musicInfoDeck;
+    private LinearLayout bottomActionRow;
+    private MusicVirtualEffectView musicVirtualView;
     private TextView gestureHudTv;
     private SwipeOsdView swipeOsdView;
     private TextView unlockBtn;
@@ -623,11 +625,20 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         musicScrim.setBackground(scrimGrad);
         musicCardView.addView(musicScrim);
 
+        // Live Virtual 3D Soundstage Visualizer (glows around artwork while playing)
+        musicVirtualView = new MusicVirtualEffectView(this);
+        FrameLayout.LayoutParams mvLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 236),
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        mvLp.topMargin = UiHelper.dp(this, 88);
+        musicVirtualView.setLayoutParams(mvLp);
+        musicCardView.addView(musicVirtualView);
+
         // Bottom-docked info + visualizer + 3D Sound + Upper Transport icons stack
         musicInfoDeck = new LinearLayout(this);
         musicInfoDeck.setOrientation(LinearLayout.VERTICAL);
         musicInfoDeck.setPadding(UiHelper.dp(this, 20), UiHelper.dp(this, 16),
-                UiHelper.dp(this, 20), UiHelper.dp(this, 118));
+                UiHelper.dp(this, 20), UiHelper.dp(this, 82));
         musicInfoDeck.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
@@ -1085,7 +1096,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         bottomBar.addView(seekRow);
 
         // Quick Action Chips Row (Video: Audio, Subtitles, Speed, Enhance HD; Timer & Queue live in TopBar)
-        LinearLayout btnRow = new LinearLayout(this);
+        bottomActionRow = new LinearLayout(this);
+        LinearLayout btnRow = bottomActionRow;
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
@@ -1186,7 +1198,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                             left + UiHelper.dp(PlayerActivity.this, 20),
                             UiHelper.dp(PlayerActivity.this, 12),
                             right + UiHelper.dp(PlayerActivity.this, 20),
-                            bottom + UiHelper.dp(PlayerActivity.this, 118));
+                            bottom + UiHelper.dp(PlayerActivity.this, 82));
                 }
                 return insets;
             }
@@ -1431,7 +1443,21 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         if (isServiceAudioActive()) {
             MusicPlaybackService.getInstance().refreshNotification();
         }
+        syncMusicVirtualView();
         refreshFavIcon();
+    }
+
+    private void syncMusicVirtualView() {
+        if (musicVirtualView == null) return;
+        MediaPlayer mp = activePlayer();
+        boolean playing = false;
+        try {
+            playing = isForeground && isCurrentAudio() && activePrepared() && mp != null && mp.isPlaying();
+        } catch (Exception ignored) {}
+        DolbyAudioEngine eng = activeAtmosEngine();
+        String mode = DolbyAudioEngine.VIRTUAL_MODES[eng.getVirtualModeIndex()];
+        musicVirtualView.setState(playing, eng.isAtmosEnabled(), eng.isAtmos71Enabled(),
+                mode, eng.getSurroundStrength() / 1000f);
     }
 
     private void toggle3dSound() {
@@ -1484,6 +1510,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         videoTextureView.setVisibility(audio ? View.GONE : View.VISIBLE);
         musicCardView.setVisibility(audio ? View.VISIBLE : View.GONE);
         aspectBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
+        if (bottomActionRow != null) bottomActionRow.setVisibility(audio ? View.GONE : View.VISIBLE);
         if (audioTrackBtn != null) audioTrackBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
         if (enhanceBtn != null) enhanceBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
         if (subBtn != null) subBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
@@ -1878,6 +1905,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                 handler.post(eqVisRunnable);
             }
         }
+        syncMusicVirtualView();
     }
 
     private Bitmap loadAssetBitmap(String name, int sampleSize) {
@@ -2541,6 +2569,9 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         handler.removeCallbacks(hideControlsRunnable);
         handler.removeCallbacks(hideHudRunnable);
         handler.removeCallbacks(hideSwipeOsdRunnable);
+        if (musicVirtualView != null) {
+            musicVirtualView.setState(false, false, false, "Auto 3D", 0f);
+        }
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         saveCurrentPosition();
         boolean keepPlaying = !settings.isZeroBackgroundBattery()
@@ -2767,6 +2798,151 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                     canvas.drawArc(arcRect, -42f, 84f, false,
                             percent >= thresholds[i] ? iconPaint : arcBgPaint);
                 }
+            }
+        }
+    }
+
+    /** Live animated 3D Virtual Soundstage effect displayed in Music Player during playback. */
+    private static final class MusicVirtualEffectView extends View {
+        private final float density;
+        private boolean playing = false;
+        private boolean atmosOn = true;
+        private boolean atmos71 = true;
+        private String virtualMode = "Auto 3D";
+        private float strength = 0.85f;
+        private float phase = 0f;
+
+        private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint nodePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint beamPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF ovalRect = new RectF();
+
+        MusicVirtualEffectView(Context ctx) {
+            super(ctx);
+            density = ctx.getResources().getDisplayMetrics().density;
+            ringPaint.setStyle(Paint.Style.STROKE);
+            beamPaint.setStyle(Paint.Style.STROKE);
+            beamPaint.setStrokeCap(Paint.Cap.ROUND);
+            barPaint.setStyle(Paint.Style.STROKE);
+            barPaint.setStrokeCap(Paint.Cap.ROUND);
+            barPaint.setStrokeWidth(dp(2.5f));
+            labelPaint.setTextAlign(Paint.Align.CENTER);
+            labelPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            labelPaint.setTextSize(dp(10.5f));
+            labelPaint.setLetterSpacing(0.10f);
+        }
+
+        private float dp(float v) { return v * density; }
+
+        void setState(boolean isPlaying, boolean atmosEnabled, boolean is71, String vMode, float str) {
+            boolean wasPlaying = this.playing;
+            this.playing = isPlaying;
+            this.atmosOn = atmosEnabled;
+            this.atmos71 = is71;
+            this.virtualMode = vMode != null ? vMode : "Auto 3D";
+            this.strength = Math.max(0.2f, Math.min(1f, str));
+            if (isPlaying && !wasPlaying) {
+                postInvalidateOnAnimation();
+            } else {
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            float cx = w * 0.5f;
+            float cy = h * 0.48f;
+            float baseR = Math.min(w, h) * 0.23f;
+
+            if (playing) {
+                phase = (phase + 0.045f) % 628.318f;
+            }
+
+            boolean spatial = atmosOn && atmos71;
+            int cyan = Color.parseColor("#22D3EE");
+            int violet = Color.parseColor("#818CF8");
+            int magenta = Color.parseColor("#EC4899");
+            float intensity = playing ? (spatial ? (0.65f + 0.35f * strength) : 0.45f) : 0.20f;
+
+            // Soft center radial aura
+            glowPaint.setStyle(Paint.Style.FILL);
+            glowPaint.setColor(Color.argb(Math.round(38 * intensity), 34, 211, 238));
+            canvas.drawCircle(cx, cy, baseR * (1.55f + (playing ? 0.12f * (float) Math.sin(phase * 1.4f) : 0f)), glowPaint);
+
+            // 3 expanding 3D sonic ripple rings
+            for (int r = 0; r < 3; r++) {
+                float t = ((phase * 0.28f) + r * 0.333f) % 1.0f;
+                float radius = baseR * (0.95f + t * (spatial ? 1.55f : 1.05f));
+                int alpha = Math.round((1f - t) * (playing ? (spatial ? 140 : 85) : 35));
+                ringPaint.setStrokeWidth(dp(r == 0 ? 1.8f : 1.3f));
+                ringPaint.setColor(Color.argb(alpha,
+                        r == 1 ? 129 : (r == 2 ? 236 : 34),
+                        r == 1 ? 140 : (r == 2 ? 72 : 211),
+                        r == 1 ? 248 : (r == 2 ? 153 : 238)));
+                ovalRect.set(cx - radius, cy - radius * 0.72f, cx + radius, cy + radius * 0.72f);
+                canvas.drawOval(ovalRect, ringPaint);
+            }
+
+            // Circular harmonic spectrum bars around core
+            int barCount = 36;
+            for (int i = 0; i < barCount; i++) {
+                double ang = (Math.PI * 2.0 * i) / barCount - Math.PI * 0.5;
+                float wave = playing
+                        ? (float) Math.abs(Math.sin(phase * 2.2f + i * 0.55f)
+                                * Math.cos(phase * 1.3f - i * 0.32f))
+                        : 0.14f;
+                float barLen = dp(4f) + wave * dp(spatial ? 22f : 14f) * (0.5f + 0.5f * strength);
+                float r0 = baseR * 0.86f;
+                float r1 = r0 + barLen;
+                float cos = (float) Math.cos(ang);
+                float sin = (float) Math.sin(ang);
+                int c = (i % 3 == 0) ? cyan : ((i % 3 == 1) ? violet : magenta);
+                barPaint.setColor(Color.argb(Math.round((playing ? 210 : 80) * (0.55f + 0.45f * wave)),
+                        Color.red(c), Color.green(c), Color.blue(c)));
+                canvas.drawLine(cx + cos * r0, cy + sin * r0, cx + cos * r1, cy + sin * r1, barPaint);
+            }
+
+            // 7 orbiting virtual surround nodes + acoustic beams into center
+            if (spatial) {
+                int nodes = 7;
+                float orbitRx = baseR * 1.95f;
+                float orbitRy = baseR * 1.25f;
+                for (int n = 0; n < nodes; n++) {
+                    double a = (Math.PI * 2.0 * n) / nodes + (playing ? phase * 0.22f : 0f);
+                    float nx = cx + (float) Math.cos(a) * orbitRx;
+                    float ny = cy + (float) Math.sin(a) * orbitRy;
+                    float pulse = playing ? (0.55f + 0.45f * (float) Math.sin(phase * 2.6f + n)) : 0.35f;
+
+                    beamPaint.setStrokeWidth(dp(1.2f));
+                    beamPaint.setColor(Color.argb(Math.round(75 * pulse), 56, 189, 248));
+                    canvas.drawLine(nx, ny, cx, cy, beamPaint);
+
+                    nodePaint.setColor(Color.argb(Math.round(215 * pulse), 34, 211, 238));
+                    canvas.drawCircle(nx, ny, dp(3.4f + 1.4f * pulse), nodePaint);
+                }
+            }
+
+            // Inner glowing status badge
+            ringPaint.setStrokeWidth(dp(1.5f));
+            ringPaint.setColor(Color.argb(playing ? 175 : 80, 56, 189, 248));
+            canvas.drawCircle(cx, cy, baseR * 0.78f, ringPaint);
+
+            labelPaint.setColor(Color.argb(playing ? 235 : 130, 226, 232, 240));
+            String topTxt = spatial ? "7.1 3D" : (atmosOn ? "ATMOS" : "STEREO");
+            canvas.drawText(topTxt, cx, cy - dp(1f), labelPaint);
+            labelPaint.setColor(Color.argb(playing ? 215 : 105, 56, 189, 248));
+            canvas.drawText(playing ? virtualMode.toUpperCase() : "PAUSED", cx, cy + dp(13f), labelPaint);
+
+            if (playing && getVisibility() == View.VISIBLE) {
+                postInvalidateDelayed(33);
             }
         }
     }

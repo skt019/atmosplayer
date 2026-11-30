@@ -2,8 +2,15 @@ package com.buddyapps.atmosplayer;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -603,7 +610,7 @@ public class DolbyDialogHelper {
         root.addView(title);
 
         final TextView subTv = new TextView(activity);
-        subTv.setText(engine.getSpeakerSummary() + " • Tap diagram speaker to mute/unmute");
+        subTv.setText(engine.getSpeakerSummary() + " • Tap any speaker around you to mute/unmute");
         subTv.setTextSize(11);
         subTv.setTextColor(UiHelper.ACCENT);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
@@ -612,68 +619,112 @@ public class DolbyDialogHelper {
         subTv.setLayoutParams(sLp);
         root.addView(subTv);
 
-        // Visual 7.1 Surround Soundstage Diagram
-        LinearLayout stageBox = new LinearLayout(activity);
-        stageBox.setOrientation(LinearLayout.VERTICAL);
-        stageBox.setBackground(UiHelper.borderedRectPx(
-                activity, UiHelper.BG_DARK, UiHelper.BORDER_SUBTLE, 1, 12));
-        int stPad = UiHelper.dp(activity, 10);
-        stageBox.setPadding(stPad, stPad, stPad, stPad);
-
-        final TextView[] stageTiles = new TextView[DolbyAudioEngine.SPEAKER_COUNT];
+        // Animated 7.1 Surround Soundstage Room Graphic (Person in center + 7 speakers + Sub emitting waves)
         final SeekBar[] spkBars = new SeekBar[DolbyAudioEngine.SPEAKER_COUNT];
         final TextView[] spkPctTvs = new TextView[DolbyAudioEngine.SPEAKER_COUNT];
         final TextView[] presetBtns = new TextView[DolbyAudioEngine.SPEAKER_PRESETS.length];
+        final SurroundStageView[] stageCanvasRef = new SurroundStageView[1];
 
-        int[][] gridIdx = {
-                {0, 2, 1},   // Front: FL, C, FR
-                {4, 3, 5},   // Mid:   SL, LFE, SR
-                {6, -1, 7}   // Rear:  RL, [Listener], RR
-        };
-        for (int r = 0; r < gridIdx.length; r++) {
-            LinearLayout row = new LinearLayout(activity);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER);
-            if (r > 0) {
-                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rLp.topMargin = UiHelper.dp(activity, 6);
-                row.setLayoutParams(rLp);
+        final SurroundStageView stageView = new SurroundStageView(activity, engine, new SurroundStageView.SpeakerTapCb() {
+            @Override
+            public void onSpeakerTapped(int chIdx) {
+                int cur = engine.getSpeakerLevel(chIdx);
+                int next = cur > 0 ? 0 : 100;
+                engine.setSpeakerLevel(chIdx, next);
+                syncSpeakerUi(activity, engine, stageCanvasRef[0], spkBars, spkPctTvs, presetBtns, subTv);
+                if (onChanged != null) onChanged.run();
             }
-            for (int c = 0; c < 3; c++) {
-                final int chIdx = gridIdx[r][c];
-                TextView cell = new TextView(activity);
-                cell.setGravity(Gravity.CENTER);
-                cell.setTextSize(11);
-                cell.setTypeface(null, Typeface.BOLD);
-                cell.setPadding(UiHelper.dp(activity, 4), UiHelper.dp(activity, 7),
-                        UiHelper.dp(activity, 4), UiHelper.dp(activity, 7));
-                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (c > 0) cLp.leftMargin = UiHelper.dp(activity, 6);
-                cell.setLayoutParams(cLp);
-                if (chIdx < 0) {
-                    cell.setText("🎧 You");
-                    cell.setTextColor(UiHelper.TEXT_SECONDARY);
-                    cell.setBackground(UiHelper.roundRectPx(activity, UiHelper.BG_ELEVATED, 8));
-                } else {
-                    stageTiles[chIdx] = cell;
-                    cell.setOnClickListener(new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            int cur = engine.getSpeakerLevel(chIdx);
-                            int next = cur > 0 ? 0 : 100;
-                            engine.setSpeakerLevel(chIdx, next);
-                            syncSpeakerUi(activity, engine, stageTiles, spkBars, spkPctTvs, presetBtns, subTv);
+        });
+        stageCanvasRef[0] = stageView;
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(activity, 250));
+        stageView.setLayoutParams(stLp);
+        root.addView(stageView);
+
+        // Live Virtual Effect Switch + Mode Pills + Surround Strength directly in 7.1 Dialog
+        LinearLayout vRow = new LinearLayout(activity);
+        vRow.setOrientation(LinearLayout.HORIZONTAL);
+        vRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams vrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vrLp.topMargin = UiHelper.dp(activity, 10);
+        vRow.setLayoutParams(vrLp);
+
+        TextView vLbl = new TextView(activity);
+        vLbl.setText("7.1 Virtual Surround Effect");
+        vLbl.setTextColor(UiHelper.TEXT_PRIMARY);
+        vLbl.setTextSize(12.5f);
+        vLbl.setTypeface(null, Typeface.BOLD);
+        vLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        vRow.addView(vLbl);
+
+        Switch vSwitch = new Switch(activity);
+        vSwitch.setChecked(engine.isAtmosEnabled() && engine.isAtmos71Enabled());
+        vSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                engine.setAtmos71Enabled(isChecked);
+                if (isChecked && !engine.isAtmosEnabled()) engine.setAtmosEnabled(true);
+                stageView.invalidate();
+                if (onChanged != null) onChanged.run();
+            }
+        });
+        vRow.addView(vSwitch);
+        root.addView(vRow);
+
+        LinearLayout vModeRow = new LinearLayout(activity);
+        vModeRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams vmLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vmLp.topMargin = UiHelper.dp(activity, 6);
+        vModeRow.setLayoutParams(vmLp);
+        final TextView[] vModeBtns = new TextView[DolbyAudioEngine.VIRTUAL_MODES.length];
+        for (int i = 0; i < DolbyAudioEngine.VIRTUAL_MODES.length; i++) {
+            final int idx = i;
+            TextView pill = UiHelper.makePill(
+                    activity, DolbyAudioEngine.VIRTUAL_MODES[i], engine.getVirtualModeIndex() == i);
+            pill.setTextSize(10.5f);
+            pill.setPadding(UiHelper.dp(activity, 4), UiHelper.dp(activity, 5),
+                    UiHelper.dp(activity, 4), UiHelper.dp(activity, 5));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = UiHelper.dp(activity, 5);
+            pill.setLayoutParams(lp);
+            vModeBtns[i] = pill;
+            pill.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    engine.setVirtualModeIndex(idx);
+                    for (int j = 0; j < vModeBtns.length; j++) {
+                        boolean sel = j == idx;
+                        vModeBtns[j].setTextColor(sel
+                                ? (UiHelper.isLightTheme(activity) ? 0xFFFFFFFF : UiHelper.BG_DARK)
+                                : UiHelper.TEXT_SECONDARY);
+                        vModeBtns[j].setBackground(sel
+                                ? UiHelper.roundRectPx(activity, UiHelper.ACCENT, 18)
+                                : UiHelper.borderedRectPx(activity, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 18));
+                    }
+                    stageView.invalidate();
+                    if (onChanged != null) onChanged.run();
+                }
+            });
+            vModeRow.addView(pill);
+        }
+        root.addView(vModeRow);
+
+        addSliderRow(activity, root, "Virtual Effect Strength",
+                (engine.getSurroundStrength() / 10) + "%", 1000, engine.getSurroundStrength(),
+                new SliderCallback() {
+                    @Override
+                    public String onChanged(int p, boolean fromUser) {
+                        if (fromUser) {
+                            engine.setSurroundStrength(p);
+                            stageView.invalidate();
                             if (onChanged != null) onChanged.run();
                         }
-                    });
-                }
-                row.addView(cell);
-            }
-            stageBox.addView(row);
-        }
-        root.addView(stageBox);
+                        return (p / 10) + "%";
+                    }
+                });
 
         // Speaker Presets
         addSectionLabel(activity, root, "Speaker Configuration Preset");
@@ -703,7 +754,7 @@ public class DolbyDialogHelper {
                 @Override
                 public void onClick(View v) {
                     engine.applySpeakerPreset(preset);
-                    syncSpeakerUi(activity, engine, stageTiles, spkBars, spkPctTvs, presetBtns, subTv);
+                    syncSpeakerUi(activity, engine, stageView, spkBars, spkPctTvs, presetBtns, subTv);
                     if (onChanged != null) onChanged.run();
                 }
             });
@@ -755,7 +806,7 @@ public class DolbyDialogHelper {
                 public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                     if (fromUser) {
                         engine.setSpeakerLevel(chIdx, progress);
-                        syncSpeakerUi(activity, engine, stageTiles, spkBars, spkPctTvs, presetBtns, subTv);
+                        syncSpeakerUi(activity, engine, stageView, spkBars, spkPctTvs, presetBtns, subTv);
                         if (onChanged != null) onChanged.run();
                     }
                 }
@@ -765,7 +816,7 @@ public class DolbyDialogHelper {
             root.addView(chRow);
         }
 
-        syncSpeakerUi(activity, engine, stageTiles, spkBars, spkPctTvs, presetBtns, subTv);
+        syncSpeakerUi(activity, engine, stageView, spkBars, spkPctTvs, presetBtns, subTv);
 
         LinearLayout btnRow = new LinearLayout(activity);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -786,7 +837,7 @@ public class DolbyDialogHelper {
             @Override
             public void onClick(View v) {
                 engine.resetSpeakers();
-                syncSpeakerUi(activity, engine, stageTiles, spkBars, spkPctTvs, presetBtns, subTv);
+                syncSpeakerUi(activity, engine, stageView, spkBars, spkPctTvs, presetBtns, subTv);
                 if (onChanged != null) onChanged.run();
             }
         });
@@ -824,23 +875,17 @@ public class DolbyDialogHelper {
     private static void syncSpeakerUi(
             Activity a,
             DolbyAudioEngine engine,
-            TextView[] stageTiles,
+            SurroundStageView stageView,
             SeekBar[] spkBars,
             TextView[] spkPctTvs,
             TextView[] presetBtns,
             TextView subTv) {
         String activePreset = engine.getSpeakerPreset();
-        subTv.setText(engine.getSpeakerSummary() + " • Tap diagram speaker to mute/unmute");
+        subTv.setText(engine.getSpeakerSummary() + " • Tap any speaker around you to mute/unmute");
+        if (stageView != null) stageView.invalidate();
         for (int i = 0; i < DolbyAudioEngine.SPEAKER_COUNT; i++) {
             int lvl = engine.getSpeakerLevel(i);
             boolean active = lvl > 0;
-            if (stageTiles[i] != null) {
-                stageTiles[i].setText(DolbyAudioEngine.SPEAKER_CODES[i] + " " + (active ? lvl + "%" : "OFF"));
-                stageTiles[i].setTextColor(active ? UiHelper.TEXT_PRIMARY : UiHelper.TEXT_SECONDARY);
-                stageTiles[i].setBackground(active
-                        ? UiHelper.borderedRectPx(a, UiHelper.ACCENT_DIM, UiHelper.ACCENT, 1, 8)
-                        : UiHelper.borderedRectPx(a, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 8));
-            }
             if (spkBars[i] != null && spkBars[i].getProgress() != lvl) {
                 spkBars[i].setProgress(lvl);
             }
@@ -857,6 +902,265 @@ public class DolbyDialogHelper {
             presetBtns[i].setBackground(sel
                     ? UiHelper.roundRectPx(a, UiHelper.ACCENT, 18)
                     : UiHelper.borderedRectPx(a, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 18));
+        }
+    }
+
+    /**
+     * Interactive 7.1 Surround Stage graphic: a person seated in the center surrounded
+     * by 7 directional speakers + LFE subwoofer producing animated sound wavefronts.
+     */
+    private static final class SurroundStageView extends View {
+        interface SpeakerTapCb {
+            void onSpeakerTapped(int channelIndex);
+        }
+
+        // Angles in degrees around the seated listener (0=Right, -90=Top/Front, 180=Left, +90=Bottom)
+        // Indices match DolbyAudioEngine.SPEAKER_CODES: FL(0), FR(1), C(2), LFE(3), SL(4), SR(5), RL(6), RR(7)
+        private static final float[] SPEAKER_ANGLES = {
+                -136f, // 0: FL
+                -44f,  // 1: FR
+                -90f,  // 2: C
+                90f,   // 3: LFE Subwoofer
+                180f,  // 4: SL
+                0f,    // 5: SR
+                136f,  // 6: RL
+                44f    // 7: RR
+        };
+
+        private final DolbyAudioEngine engine;
+        private final SpeakerTapCb tapCb;
+        private final float density;
+        private float animPhase = 0f;
+
+        private final float[] spkX = new float[DolbyAudioEngine.SPEAKER_COUNT];
+        private final float[] spkY = new float[DolbyAudioEngine.SPEAKER_COUNT];
+
+        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint seatPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint personPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint speakerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint wavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF boxRect = new RectF();
+        private final RectF arcRect = new RectF();
+        private final Path conePath = new Path();
+
+        SurroundStageView(Context ctx, DolbyAudioEngine engine, SpeakerTapCb tapCb) {
+            super(ctx);
+            this.engine = engine;
+            this.tapCb = tapCb;
+            this.density = ctx.getResources().getDisplayMetrics().density;
+
+            bgPaint.setColor(Color.parseColor("#070B16"));
+            borderPaint.setStyle(Paint.Style.STROKE);
+            borderPaint.setStrokeWidth(dp(1.2f));
+            borderPaint.setColor(Color.argb(95, 56, 189, 248));
+
+            ringPaint.setStyle(Paint.Style.STROKE);
+            wavePaint.setStyle(Paint.Style.STROKE);
+            wavePaint.setStrokeCap(Paint.Cap.ROUND);
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            textPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        }
+
+        private float dp(float v) { return v * density; }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (event.getAction() == MotionEvent.ACTION_UP && tapCb != null) {
+                float tx = event.getX();
+                float ty = event.getY();
+                float bestDist = dp(34f);
+                int bestIdx = -1;
+                for (int i = 0; i < DolbyAudioEngine.SPEAKER_COUNT; i++) {
+                    float d = (float) Math.hypot(tx - spkX[i], ty - spkY[i]);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        bestIdx = i;
+                    }
+                }
+                if (bestIdx >= 0) {
+                    tapCb.onSpeakerTapped(bestIdx);
+                    return true;
+                }
+            }
+            return true;
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            animPhase = (animPhase + 0.045f) % 628.318f;
+
+            boxRect.set(dp(1f), dp(1f), w - dp(1f), h - dp(1f));
+            canvas.drawRoundRect(boxRect, dp(14f), dp(14f), bgPaint);
+            canvas.drawRoundRect(boxRect, dp(14f), dp(14f), borderPaint);
+
+            float cx = w * 0.5f;
+            float cy = h * 0.53f;
+            float rx = w * 0.37f;
+            float ry = h * 0.35f;
+
+            // Acoustic room radar rings centered on the seated listener
+            ringPaint.setStrokeWidth(dp(1f));
+            for (int r = 1; r <= 3; r++) {
+                float f = r * 0.32f;
+                ringPaint.setColor(Color.argb(r == 3 ? 55 : 35, 148, 163, 184));
+                boxRect.set(cx - rx * f, cy - ry * f, cx + rx * f, cy + ry * f);
+                canvas.drawOval(boxRect, ringPaint);
+            }
+
+            // Front screen indicator bar
+            ringPaint.setStrokeWidth(dp(2.5f));
+            ringPaint.setColor(Color.argb(140, 56, 189, 248));
+            canvas.drawLine(cx - dp(44f), dp(10f), cx + dp(44f), dp(10f), ringPaint);
+            textPaint.setTextSize(dp(8.5f));
+            textPaint.setColor(Color.parseColor("#64748B"));
+            canvas.drawText("SCREEN · " + DolbyAudioEngine.VIRTUAL_MODES[engine.getVirtualModeIndex()].toUpperCase(),
+                    cx, dp(21f), textPaint);
+
+            boolean surroundOn = engine.isAtmosEnabled() && engine.isAtmos71Enabled();
+            float vStrength = 0.45f + 0.55f * (engine.getSurroundStrength() / 1000f);
+
+            // LFE Subwoofer low-frequency floor ripples
+            int lfeLvl = engine.getSpeakerLevel(3);
+            if (surroundOn && lfeLvl > 0) {
+                float lfeFrac = (lfeLvl / 100f) * vStrength;
+                for (int k = 0; k < 2; k++) {
+                    float t = ((animPhase * 0.28f) + k * 0.5f) % 1f;
+                    float rad = dp(18f) + t * Math.min(rx, ry) * 0.85f;
+                    wavePaint.setStrokeWidth(dp(2.2f));
+                    wavePaint.setColor(Color.argb(Math.round((1f - t) * 95 * lfeFrac), 236, 72, 153));
+                    canvas.drawCircle(cx, cy + ry * 0.88f * (1f - t * 0.7f), rad * 0.45f, wavePaint);
+                }
+            }
+
+            // Draw all 8 speakers around the listener + animated sound wavefronts heading inward
+            for (int i = 0; i < DolbyAudioEngine.SPEAKER_COUNT; i++) {
+                double rad = Math.toRadians(SPEAKER_ANGLES[i]);
+                float sx = cx + (float) Math.cos(rad) * rx;
+                float sy = cy + (float) Math.sin(rad) * ry;
+                spkX[i] = sx;
+                spkY[i] = sy;
+
+                int lvl = engine.getSpeakerLevel(i);
+                boolean active = lvl > 0;
+                float amp = (lvl / 100f) * vStrength;
+                boolean isSub = (i == 3);
+                int spkColor = !active
+                        ? Color.parseColor("#475569")
+                        : (isSub ? Color.parseColor("#F472B6") : Color.parseColor("#22D3EE"));
+
+                // Vector from speaker toward listener center
+                float dx = cx - sx;
+                float dy = cy - sy;
+                float dist = Math.max(1f, (float) Math.hypot(dx, dy));
+                float aimDeg = (float) Math.toDegrees(Math.atan2(dy, dx));
+
+                // Animated directional sound waves traveling from speaker -> listener
+                if (active && surroundOn) {
+                    // Subtle cone energy beam
+                    wavePaint.setStrokeWidth(dp(1.2f));
+                    wavePaint.setColor(Color.argb(Math.round(45 * amp),
+                            Color.red(spkColor), Color.green(spkColor), Color.blue(spkColor)));
+                    canvas.drawLine(sx, sy, cx + (sx - cx) * 0.28f, cy + (sy - cy) * 0.28f, wavePaint);
+
+                    for (int wv = 0; wv < 3; wv++) {
+                        float t = ((animPhase * 0.35f) + wv * 0.333f + i * 0.08f) % 1f;
+                        float travel = dp(14f) + t * (dist - dp(36f));
+                        float waveR = dp(7f) + t * dp(18f);
+                        int alpha = Math.round((1f - t) * 210 * amp);
+                        wavePaint.setStrokeWidth(dp(2.0f));
+                        wavePaint.setColor(Color.argb(alpha,
+                                Color.red(spkColor), Color.green(spkColor), Color.blue(spkColor)));
+                        float wx = sx + (dx / dist) * travel;
+                        float wy = sy + (dy / dist) * travel;
+                        arcRect.set(wx - waveR, wy - waveR, wx + waveR, wy + waveR);
+                        canvas.drawArc(arcRect, aimDeg - 34f, 68f, false, wavePaint);
+                    }
+                }
+
+                // Draw speaker box + horn cone aimed directly at seated listener
+                canvas.save();
+                canvas.translate(sx, sy);
+                canvas.rotate(aimDeg);
+                speakerPaint.setStyle(Paint.Style.FILL);
+                speakerPaint.setColor(active ? Color.parseColor("#0F172A") : Color.parseColor("#1E293B"));
+                boxRect.set(-dp(9f), -dp(7.5f), dp(2f), dp(7.5f));
+                canvas.drawRoundRect(boxRect, dp(2.5f), dp(2.5f), speakerPaint);
+
+                speakerPaint.setStyle(Paint.Style.STROKE);
+                speakerPaint.setStrokeWidth(dp(1.5f));
+                speakerPaint.setColor(spkColor);
+                canvas.drawRoundRect(boxRect, dp(2.5f), dp(2.5f), speakerPaint);
+
+                conePath.reset();
+                conePath.moveTo(dp(2f), -dp(4.5f));
+                conePath.lineTo(dp(8.5f), -dp(8.5f));
+                conePath.lineTo(dp(8.5f), dp(8.5f));
+                conePath.lineTo(dp(2f), dp(4.5f));
+                conePath.close();
+                speakerPaint.setStyle(Paint.Style.FILL);
+                speakerPaint.setColor(Color.argb(active ? 190 : 75,
+                        Color.red(spkColor), Color.green(spkColor), Color.blue(spkColor)));
+                canvas.drawPath(conePath, speakerPaint);
+                canvas.restore();
+
+                // Speaker label + percentage
+                textPaint.setTextSize(dp(9.5f));
+                textPaint.setColor(active ? Color.WHITE : Color.parseColor("#64748B"));
+                float lblOffY = (sy < cy - ry * 0.45f) ? -dp(13f) : dp(19f);
+                String lbl = (isSub ? "SUB" : DolbyAudioEngine.SPEAKER_CODES[i])
+                        + " " + (active ? lvl + "%" : "OFF");
+                canvas.drawText(lbl, sx, sy + lblOffY, textPaint);
+            }
+
+            // Seated Listener Graphic in Center (Chair + Shoulders + Head + Headphones facing Screen)
+            // Soft listening zone halo
+            seatPaint.setStyle(Paint.Style.FILL);
+            seatPaint.setColor(Color.argb(surroundOn ? 38 : 16, 56, 189, 248));
+            canvas.drawCircle(cx, cy, dp(28f), seatPaint);
+
+            // Cinema seat backrest + armrests
+            seatPaint.setColor(Color.parseColor("#1E293B"));
+            boxRect.set(cx - dp(18f), cy - dp(5f), cx + dp(18f), cy + dp(16f));
+            canvas.drawRoundRect(boxRect, dp(7f), dp(7f), seatPaint);
+            seatPaint.setStyle(Paint.Style.STROKE);
+            seatPaint.setStrokeWidth(dp(1.3f));
+            seatPaint.setColor(Color.parseColor("#38BDF8"));
+            canvas.drawRoundRect(boxRect, dp(7f), dp(7f), seatPaint);
+
+            // Person's shoulders
+            personPaint.setStyle(Paint.Style.FILL);
+            personPaint.setColor(Color.parseColor("#6366F1"));
+            boxRect.set(cx - dp(15f), cy - dp(6f), cx + dp(15f), cy + dp(9f));
+            canvas.drawRoundRect(boxRect, dp(8f), dp(8f), personPaint);
+
+            // Person's head & headphones
+            personPaint.setColor(Color.parseColor("#E2E8F0"));
+            canvas.drawCircle(cx, cy - dp(4f), dp(7.8f), personPaint);
+
+            // Headphone band & earcups
+            ringPaint.setStrokeWidth(dp(2.2f));
+            ringPaint.setColor(Color.parseColor("#22D3EE"));
+            arcRect.set(cx - dp(10.5f), cy - dp(14f), cx + dp(10.5f), cy + dp(6f));
+            canvas.drawArc(arcRect, 195f, 150f, false, ringPaint);
+            canvas.drawRoundRect(new RectF(cx - dp(12f), cy - dp(7f), cx - dp(7.5f), cy), dp(2f), dp(2f), ringPaint);
+            canvas.drawRoundRect(new RectF(cx + dp(7.5f), cy - dp(7f), cx + dp(12f), cy), dp(2f), dp(2f), ringPaint);
+
+            textPaint.setTextSize(dp(8.5f));
+            textPaint.setColor(Color.parseColor("#CBD5E1"));
+            canvas.drawText("LISTENER", cx, cy + dp(27f), textPaint);
+
+            if (surroundOn && isAttachedToWindow()) {
+                postInvalidateDelayed(36);
+            }
         }
     }
 }

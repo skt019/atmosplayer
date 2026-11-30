@@ -39,7 +39,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * AtmosPlay v2.0 Library Hub:
+ * iPlay Library Hub:
  * - Recent (All Recent, Downloads, 7 Days, Today)
  * - Folders (All video folders on phone)
  * - Music (All songs/audio on phone, recent audio downloads, audio folders)
@@ -143,8 +143,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 18;
-        String verName = "3.7";
+        int curCode = 19;
+        String verName = "3.8";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -173,16 +173,16 @@ public class MainActivity extends Activity {
         box.addView(badge);
 
         TextView hdr = new TextView(this);
-        hdr.setText("What's New in Iplay v" + verName);
+        hdr.setText("What's New in iPlay v" + verName);
         hdr.setTextColor(UiHelper.TEXT_PRIMARY);
         hdr.setTextSize(17);
         hdr.setTypeface(null, Typeface.BOLD);
         box.addView(hdr);
 
         String[] notes = {
-                "• Rebranded as Iplay: Sleek new Iplay prism logo & refreshed app identity.",
-                "• Direct GitHub Auto-Update: Automatically checks skt019/atmosplayer on GitHub Releases (with ON/OFF toggle in Settings) and shows an optional Update popup whenever a new APK is published.",
-                "• Background Music Playback & Sleek OSD: Music continues playing cleanly outside the app with notification & lock-screen controls, plus graphical Volume & Brightness swipe meters."
+                "• New iPlay Prism Logo & Clean Music Player: Removed playback speed from Music Player and added a live 3D Virtual Soundstage Visualizer while music plays.",
+                "• Interactive 7.1 Surround Room Graphic: Dolby Atmos 7.1 Speaker Setup now shows a person seated in the center surrounded by 7 speakers + Subwoofer producing live directional sound waves.",
+                "• Direct GitHub Auto-Update (skt019/iPlay): Checks GitHub Releases automatically (with ON/OFF toggle in Settings) and pops up optional updates."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -323,7 +323,7 @@ public class MainActivity extends Activity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView appTitle = new TextView(this);
-        appTitle.setText("Iplay");
+        appTitle.setText("iPlay");
         appTitle.setTextSize(20);
         appTitle.setTypeface(null, Typeface.BOLD);
         appTitle.setTextColor(UiHelper.TEXT_PRIMARY);
@@ -734,7 +734,7 @@ public class MainActivity extends Activity {
                 UiHelper.dp(this, 14), UiHelper.dp(this, 4));
 
         TextView verTv = new TextView(this);
-        verTv.setText("Iplay v" + UpdateChecker.getInstalledVersionName(this));
+        verTv.setText("iPlay v" + UpdateChecker.getInstalledVersionName(this));
         verTv.setTextSize(9.5f);
         verTv.setTypeface(null, Typeface.BOLD);
         verTv.setTextColor(UiHelper.TEXT_SECONDARY);
@@ -780,7 +780,7 @@ public class MainActivity extends Activity {
         try {
             Intent email = new Intent(Intent.ACTION_SENDTO);
             email.setData(android.net.Uri.parse("mailto:skt019@gmail.com"));
-            email.putExtra(Intent.EXTRA_SUBJECT, "Iplay Feedback");
+            email.putExtra(Intent.EXTRA_SUBJECT, "iPlay Feedback");
             startActivity(email);
         } catch (Throwable t) {
             android.content.ClipboardManager cm =
