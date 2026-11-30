@@ -81,13 +81,16 @@ public class SettingsStore {
     public boolean isAutoPlayNext() { return prefs.getBoolean("autoplay_next", true); }
     public void setAutoPlayNext(boolean b) { prefs.edit().putBoolean("autoplay_next", b).apply(); }
 
-    public boolean isBackgroundAudio() { return prefs.getBoolean("background_audio", false); }
-    public void setBackgroundAudio(boolean b) { prefs.edit().putBoolean("background_audio", b).apply(); }
+    public boolean isBackgroundAudio() { return prefs.getBoolean("background_audio", true); }
+    public void setBackgroundAudio(boolean b) {
+        prefs.edit().putBoolean("background_audio", b).apply();
+        if (b) prefs.edit().putBoolean("zero_bg_battery", false).apply();
+    }
 
-    public boolean isZeroBackgroundBattery() { return prefs.getBoolean("zero_bg_battery", true); }
+    public boolean isZeroBackgroundBattery() { return prefs.getBoolean("zero_bg_battery", false); }
     public void setZeroBackgroundBattery(boolean b) {
         prefs.edit().putBoolean("zero_bg_battery", b).apply();
-        if (b) setBackgroundAudio(false);
+        if (b) prefs.edit().putBoolean("background_audio", false).apply();
     }
 
     public boolean isSwipeGestures() { return prefs.getBoolean("swipe_gestures", true); }

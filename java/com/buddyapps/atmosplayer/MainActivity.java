@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
@@ -106,6 +107,10 @@ public class MainActivity extends Activity {
     private ListView listView;
     private LinearLayout permissionBox;
     private TextView emptyTv;
+    private LinearLayout miniPlayerBar;
+    private TextView miniTitleTv;
+    private TextView miniSubTv;
+    private TextView miniPlayPauseBtn;
     private final TextView[] navBtns = new TextView[5];
 
     private final List<Object> displayRows = new ArrayList<>();
@@ -113,6 +118,9 @@ public class MainActivity extends Activity {
     private LibraryAdapter listAdapter;
     private final Runnable searchDebounceRunnable = new Runnable() {
         @Override public void run() { rebuildVisibleRows(); }
+    };
+    private final Runnable miniBarUpdateRunnable = new Runnable() {
+        @Override public void run() { updateMiniPlayerBar(); }
     };
 
     @Override
@@ -132,8 +140,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 16;
-        String verName = "3.5";
+        int curCode = 17;
+        String verName = "3.6";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -169,9 +177,9 @@ public class MainActivity extends Activity {
         box.addView(hdr);
 
         String[] notes = {
-                "• Cleaner Music Player Top Controls: Sleep Timer (⏱) & Queue (☰) moved cleanly to the top bar, removing bottom Timer & Audio buttons.",
-                "• Sleek Graphical Volume & Brightness OSD: Swipe up/down on Video Player now shows a translucent vertical glass meter with custom animated Sun & Volume wave graphics.",
-                "• Full-Screen Edge-to-Edge Stretch: Zero crop in Full video mode with full display-cutout support."
+                "• Background Music Playback (Foreground Service): Music now keeps playing even if you exit the app (Back, Home, or Screen Off), with Notification & Lock-Screen Prev/Play-Pause/Next/Close controls.",
+                "• 1-Tap Bg Play Toggle & Now-Playing Mini Bar: Toggle '▶ Bg Play: ON/OFF' right in the Music Player, plus a live mini-player bar above the library tabs.",
+                "• Music Top Controls & Video Graphical OSD: Top-bar Sleep Timer & Queue in Music mode, plus frosted vertical Volume & Brightness graphics in Video mode."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -220,6 +228,8 @@ public class MainActivity extends Activity {
             buildUi();
         }
         refreshAtmosPill();
+        MusicPlaybackService.setMiniBarListener(miniBarUpdateRunnable);
+        updateMiniPlayerBar();
         if (hasAnyMediaPermission() && (!hasLoadedLibrary || MediaRepository.consumeLibraryDirty())) {
             reloadLibraryAsync(false);
         }
@@ -228,6 +238,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        MusicPlaybackService.setMiniBarListener(null);
         ThumbnailLoader.setPaused(true);
         mainHandler.removeCallbacksAndMessages(null);
     }
@@ -511,6 +522,102 @@ public class MainActivity extends Activity {
         contentFrame.addView(permissionBox);
 
         rootLayout.addView(contentFrame);
+
+        // Background Music Now-Playing Mini Bar
+        miniPlayerBar = new LinearLayout(this);
+        miniPlayerBar.setOrientation(LinearLayout.HORIZONTAL);
+        miniPlayerBar.setGravity(Gravity.CENTER_VERTICAL);
+        miniPlayerBar.setBackgroundColor(UiHelper.BG_CARD);
+        miniPlayerBar.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 7),
+                UiHelper.dp(this, 8), UiHelper.dp(this, 7));
+        miniPlayerBar.setVisibility(View.GONE);
+        miniPlayerBar.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Intent i = new Intent(MainActivity.this, PlayerActivity.class);
+                i.putExtra(PlayerActivity.EXTRA_RECONNECT_SERVICE, true);
+                startActivity(i);
+            }
+        });
+
+        TextView miniIcon = new TextView(this);
+        miniIcon.setText("♫");
+        miniIcon.setTextSize(16);
+        miniIcon.setTypeface(null, Typeface.BOLD);
+        miniIcon.setTextColor(UiHelper.isLightTheme(this) ? Color.WHITE : UiHelper.BG_DARK);
+        miniIcon.setGravity(Gravity.CENTER);
+        miniIcon.setBackground(UiHelper.roundRectPx(this, UiHelper.ACCENT, 8));
+        miniIcon.setLayoutParams(new LinearLayout.LayoutParams(
+                UiHelper.dp(this, 34), UiHelper.dp(this, 34)));
+        miniPlayerBar.addView(miniIcon);
+
+        LinearLayout miniTextCol = new LinearLayout(this);
+        miniTextCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams mtLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        mtLp.leftMargin = UiHelper.dp(this, 10);
+        mtLp.rightMargin = UiHelper.dp(this, 6);
+        miniTextCol.setLayoutParams(mtLp);
+
+        miniTitleTv = new TextView(this);
+        miniTitleTv.setTextColor(UiHelper.TEXT_PRIMARY);
+        miniTitleTv.setTextSize(13);
+        miniTitleTv.setTypeface(null, Typeface.BOLD);
+        miniTitleTv.setSingleLine(true);
+        miniTitleTv.setEllipsize(TextUtils.TruncateAt.END);
+        miniTextCol.addView(miniTitleTv);
+
+        miniSubTv = new TextView(this);
+        miniSubTv.setTextColor(UiHelper.ACCENT);
+        miniSubTv.setTextSize(10.5f);
+        miniSubTv.setSingleLine(true);
+        miniSubTv.setEllipsize(TextUtils.TruncateAt.END);
+        miniTextCol.addView(miniSubTv);
+        miniPlayerBar.addView(miniTextCol);
+
+        miniPlayPauseBtn = new TextView(this);
+        miniPlayPauseBtn.setText("❚❚");
+        miniPlayPauseBtn.setTextSize(15);
+        miniPlayPauseBtn.setTypeface(null, Typeface.BOLD);
+        miniPlayPauseBtn.setTextColor(UiHelper.TEXT_PRIMARY);
+        miniPlayPauseBtn.setGravity(Gravity.CENTER);
+        miniPlayPauseBtn.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 6),
+                UiHelper.dp(this, 10), UiHelper.dp(this, 6));
+        miniPlayPauseBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                MusicPlaybackService.sendAction(MainActivity.this, MusicPlaybackService.ACTION_TOGGLE);
+            }
+        });
+        miniPlayerBar.addView(miniPlayPauseBtn);
+
+        TextView miniNextBtn = new TextView(this);
+        miniNextBtn.setText("⏭");
+        miniNextBtn.setTextSize(16);
+        miniNextBtn.setTextColor(UiHelper.TEXT_PRIMARY);
+        miniNextBtn.setGravity(Gravity.CENTER);
+        miniNextBtn.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 6),
+                UiHelper.dp(this, 8), UiHelper.dp(this, 6));
+        miniNextBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                MusicPlaybackService.sendAction(MainActivity.this, MusicPlaybackService.ACTION_NEXT);
+            }
+        });
+        miniPlayerBar.addView(miniNextBtn);
+
+        TextView miniCloseBtn = new TextView(this);
+        miniCloseBtn.setText("✕");
+        miniCloseBtn.setTextSize(14);
+        miniCloseBtn.setTextColor(UiHelper.TEXT_SECONDARY);
+        miniCloseBtn.setGravity(Gravity.CENTER);
+        miniCloseBtn.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 6),
+                UiHelper.dp(this, 8), UiHelper.dp(this, 6));
+        miniCloseBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                MusicPlaybackService.stopPlayback(MainActivity.this);
+            }
+        });
+        miniPlayerBar.addView(miniCloseBtn);
+        rootLayout.addView(miniPlayerBar);
+
         rootLayout.addView(UiHelper.makeDivider(this));
 
         // Bottom Navigation (5 tabs)
@@ -545,6 +652,21 @@ public class MainActivity extends Activity {
         refreshNavStyle();
         rebuildSubHeader();
         rebuildVisibleRows();
+        updateMiniPlayerBar();
+    }
+
+    private void updateMiniPlayerBar() {
+        if (miniPlayerBar == null) return;
+        MusicPlaybackService svc = MusicPlaybackService.getInstance();
+        if (svc == null || !svc.hasQueue()) {
+            miniPlayerBar.setVisibility(View.GONE);
+            return;
+        }
+        miniPlayerBar.setVisibility(View.VISIBLE);
+        miniTitleTv.setText(svc.getCurrentTitle());
+        boolean playing = svc.isPlaying();
+        miniSubTv.setText(svc.getCurrentArtist() + (playing ? " • Playing in Background" : " • Paused"));
+        miniPlayPauseBtn.setText(playing ? "❚❚" : "▶");
     }
 
     private void showTopThreeDotMenu(View anchor) {
@@ -603,7 +725,7 @@ public class MainActivity extends Activity {
                 UiHelper.dp(this, 14), UiHelper.dp(this, 4));
 
         TextView verTv = new TextView(this);
-        verTv.setText("AtmosPlay v3.5");
+        verTv.setText("AtmosPlay v3.6");
         verTv.setTextSize(9.5f);
         verTv.setTypeface(null, Typeface.BOLD);
         verTv.setTextColor(UiHelper.TEXT_SECONDARY);

@@ -3,7 +3,7 @@
 **AtmosPlay** is a lightweight, plain-Java Android video & music player featuring an integrated **Dolby Atmos 7.1** virtual surround audio engine, **7.1 Speaker Setup**, folder & playlist management, in-app media deletion, customizable themes, and **Zero Background Battery Saver**.
 
 - **Package:** `com.buddyapps.atmosplayer`
-- **Current Version:** `v3.5` (`versionCode 16`)
+- **Current Version:** `v3.6` (`versionCode 17`)
 - **Min SDK:** Android 8.0 (API 26) | **Target SDK:** API 36
 - **Developer:** Santosh Thakur (`skt019@gmail.com`)
 
@@ -12,7 +12,7 @@
 ## Download APK
 
 - **Latest Release:** [Releases Page](https://github.com/skt019/atmosplayer/releases/latest)
-- **Direct APK Download:** [AtmosPlay-v3.5.apk](https://github.com/skt019/atmosplayer/releases/latest/download/AtmosPlay-v3.5.apk)
+- **Direct APK Download:** [AtmosPlay-v3.6.apk](https://github.com/skt019/atmosplayer/releases/latest/download/AtmosPlay-v3.6.apk)
 
 ---
 
@@ -62,13 +62,14 @@
 | **v3.2** | Fixed **`🎧 3D Sound: ON/OFF`** and **`⚡ 8/8 ch`** button tap interception (`touchLayer` ordering), fixed **full-screen Album Art loading** (`albumIds` + MediaStore URI lookup), moved **Prev / Play-Pause / Next** to upper circular icon buttons, redesigned **YouTube-style Video Player** (`TopBar` no longer squeezes title, `⛶ Fit/Full` on seekbar, quick `Audio / CC / Speed / Enhance HD / Timer / Queue` chips), and added full **Display Cutout & System Bar insets** so nothing crops at top/bottom (`versionCode 13`). |
 | **v3.3–3.4** | Fixed **Full-Screen Stretch (`Full`)** in Video Player so videos stretch cleanly to fill the display without cropping top/bottom edges (`Crop` mode added separately), added `android:max_aspect=2.8` + `resizeableActivity=true` + post-layout `WindowInsetsController` edge-to-edge full-screen across all activities (`versionCode 15`). |
 | **v3.5** | Moved **Timer (`⏱`)** & **Queue (`☰`)** to the **Top Bar** and removed bottom Timer & Audio options in Music Player; added custom frosted **Graphical Volume & Brightness OSD** (`SwipeOsdView` with vector sun/speaker waves & vertical gradient meter) (`versionCode 16`). |
+| **v3.6** | Added **Background Music Playback** (`MusicPlaybackService` foreground service + `MediaSession` lock-screen & notification controls), 1-tap **`▶ Bg Play: ON/OFF`** pill in Music Player, and **Now-Playing Mini Bar** in library (`versionCode 17`). |
 
 ---
 
 ## Project Structure
 
 - `AndroidManifest.xml` — App manifest and media/storage/audio permissions
-- `app.properties` — App version (`versionCode=16`, `versionName=3.5`, `minSdk=26`)
+- `app.properties` — App version (`versionCode=17`, `versionName=3.6`, `minSdk=26`)
 - `java/com/buddyapps/atmosplayer/`
   - `MainActivity.java` — Library tabs, search, menus, playlists, and media deletion
   - `PlayerActivity.java` — Video/music playback, gestures, overlays, and battery-aware lifecycle

@@ -190,12 +190,13 @@ public class SettingsActivity extends Activity {
                     @Override public void onPicked(int idx, String val) { settings.setPreferredAudioLang(val); }
                 });
         addSwitchRow("Background Music Playback",
-                "Keep audio/music playing when minimizing player",
+                "Keep music playing when exiting or minimizing the app (with notification controls)",
                 settings.isBackgroundAudio(), new SwitchCb() {
                     @Override public void onToggle(boolean on) {
+                        boolean wasZero = settings.isZeroBackgroundBattery();
                         settings.setBackgroundAudio(on);
-                        if (on && settings.isZeroBackgroundBattery()) {
-                            settings.setZeroBackgroundBattery(false);
+                        MusicPlaybackService.syncBackgroundPlaySetting(SettingsActivity.this);
+                        if (on && wasZero) {
                             Toast.makeText(SettingsActivity.this,
                                     "Zero Background Battery Saver turned off for background audio",
                                     Toast.LENGTH_SHORT).show();
@@ -242,6 +243,7 @@ public class SettingsActivity extends Activity {
                 settings.isZeroBackgroundBattery(), new SwitchCb() {
                     @Override public void onToggle(boolean on) {
                         settings.setZeroBackgroundBattery(on);
+                        MusicPlaybackService.syncBackgroundPlaySetting(SettingsActivity.this);
                         if (on) populateSettings();
                     }
                 });
@@ -304,7 +306,7 @@ public class SettingsActivity extends Activity {
         footer.setLayoutParams(fLp);
 
         TextView devTv = new TextView(this);
-        devTv.setText("AtmosPlay v3.5  •  Developer: Santosh Thakur");
+        devTv.setText("AtmosPlay v3.6  •  Developer: Santosh Thakur");
         devTv.setTextSize(10);
         devTv.setTextColor(UiHelper.TEXT_SECONDARY);
         devTv.setGravity(Gravity.CENTER);

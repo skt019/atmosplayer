@@ -1,5 +1,6 @@
 package com.buddyapps.atmosplayer;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
@@ -7,6 +8,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -77,6 +79,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     public static final String EXTRA_VIDEO_ARTISTS = "video_artists";
     public static final String EXTRA_IS_AUDIO_FLAGS = "is_audio_flags";
     public static final String EXTRA_START_INDEX = "start_index";
+    public static final String EXTRA_RECONNECT_SERVICE = "reconnect_service";
+    private static final int REQ_NOTIF_PERM = 4401;
 
     private static final int ASPECT_FIT = 0;
     private static final int ASPECT_FULL_STRETCH = 1;
@@ -99,10 +103,12 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private TextView musicArtistTv;
     private TextView musicFavBtn;
     private TextView music3dBtn;
+    private TextView musicBgPlayBtn;
     private TextView musicAtmosChipTv;
     private TextView musicUpNextTv;
     private PlaylistStore playlistStore;
     private final View[] eqVisBars = new View[5];
+    private boolean requestedNotifPerm = false;
 
     private MediaPlayer mediaPlayer;
     private DolbyAudioEngine atmosEngine;
@@ -192,9 +198,10 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private final Runnable eqVisRunnable = new Runnable() {
         @Override
         public void run() {
-            if (!isForeground || !isCurrentAudio() || !isPrepared || mediaPlayer == null) return;
+            MediaPlayer mp = activePlayer();
+            if (!isForeground || !isCurrentAudio() || !activePrepared() || mp == null) return;
             boolean playing = false;
-            try { playing = mediaPlayer.isPlaying(); } catch (Exception ignored) {}
+            try { playing = mp.isPlaying(); } catch (Exception ignored) {}
             if (!playing) return;
             for (int i = 0; i < eqVisBars.length; i++) {
                 View b = eqVisBars[i];
@@ -213,10 +220,11 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         public void run() {
             sleepMinutes = 0;
             updateSleepBtnLabel();
-            if (isPrepared && mediaPlayer != null) {
+            MediaPlayer mp = activePlayer();
+            if (activePrepared() && mp != null) {
                 try {
-                    if (mediaPlayer.isPlaying()) {
-                        mediaPlayer.pause();
+                    if (mp.isPlaying()) {
+                        mp.pause();
                         updatePlayPauseLabels();
                         showHud("Sleep Timer: Playback Paused");
                     }
@@ -227,13 +235,63 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private final Runnable progressRunnable = new Runnable() {
         @Override
         public void run() {
-            if (!isForeground || !isPrepared || mediaPlayer == null) return;
+            MediaPlayer mp = activePlayer();
+            if (!isForeground || !activePrepared() || mp == null) return;
             boolean playing = false;
-            try { playing = mediaPlayer.isPlaying(); } catch (Exception ignored) {}
+            try { playing = mp.isPlaying(); } catch (Exception ignored) {}
             if (!playing) return;
             updateProgress();
             updateClockBattery(false);
             handler.postDelayed(this, 500);
+        }
+    };
+
+    private final MusicPlaybackService.Listener serviceListener = new MusicPlaybackService.Listener() {
+        @Override
+        public void onTrackChanged(int index) {
+            currentIndex = index;
+            isPrepared = false;
+            refreshHeaderState();
+            updateModeVisibility();
+        }
+
+        @Override
+        public void onPrepared(int durationMs) {
+            isPrepared = true;
+            if (seekBar != null) seekBar.setMax(durationMs);
+            if (totalTimeTv != null) totalTimeTv.setText(VideoItem.formatDuration(durationMs));
+            updateProgress();
+            updatePlayPauseLabels();
+        }
+
+        @Override
+        public void onPlayStateChanged(boolean playing) {
+            updatePlayPauseLabels();
+        }
+
+        @Override
+        public void onSleepTimerExpired() {
+            sleepMinutes = 0;
+            updateSleepBtnLabel();
+            showHud("Sleep Timer: Playback Paused");
+        }
+
+        @Override
+        public void onSwitchToVideo(int index) {
+            playAtIndex(index);
+        }
+
+        @Override
+        public void onServiceStopped() {
+            if (isCurrentAudio()) {
+                isPrepared = false;
+                updatePlayPauseLabels();
+            }
+        }
+
+        @Override
+        public void onError(String message) {
+            Toast.makeText(PlayerActivity.this, message, Toast.LENGTH_SHORT).show();
         }
     };
 
@@ -293,7 +351,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             }
         }
 
-        parseIntent(getIntent());
+        boolean reconnected = parseIntent(getIntent());
         buildUi();
         applyConfiguredOrientation();
 
@@ -304,7 +362,10 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         }
         updateClockBattery(true);
         scheduleHideControls();
-        if (isCurrentAudio() && mediaPlayer == null) {
+        if (reconnected) {
+            MusicPlaybackService.setListener(serviceListener);
+            syncFromServiceUi();
+        } else if (isCurrentAudio() && mediaPlayer == null) {
             playAtIndex(currentIndex);
         }
     }
@@ -314,15 +375,23 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         super.onResume();
         UiHelper.applyTheme(this);
         isForeground = true;
+        if (isCurrentAudio()) {
+            MusicPlaybackService.setListener(serviceListener);
+            if (MusicPlaybackService.getInstance() != null && MusicPlaybackService.getInstance().hasQueue()) {
+                syncFromServiceUi();
+            }
+        }
         refreshHeaderState();
         updateModeVisibility();
         applyConfiguredOrientation();
         applyVideoEnhanceFilter();
         updateClockBattery(true);
-        if (isPrepared && mediaPlayer != null) {
+        MediaPlayer mp = activePlayer();
+        if (activePrepared() && mp != null) {
             try {
-                atmosEngine.attachToSession(mediaPlayer.getAudioSessionId());
-                atmosEngine.applySpeakerBalance(mediaPlayer);
+                DolbyAudioEngine eng = activeAtmosEngine();
+                eng.attachToSession(mp.getAudioSessionId());
+                eng.applySpeakerBalance(mp);
             } catch (Exception ignored) {}
         }
         updatePlayPauseLabels();
@@ -332,6 +401,14 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_RECONNECT_SERVICE, false)
+                && MusicPlaybackService.getInstance() != null
+                && MusicPlaybackService.getInstance().hasQueue()) {
+            parseIntent(intent);
+            MusicPlaybackService.setListener(serviceListener);
+            syncFromServiceUi();
+            return;
+        }
         saveCurrentPosition();
         parseIntent(intent);
         if (!queueUris.isEmpty()) {
@@ -347,7 +424,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         }, 120);
     }
 
-    private void parseIntent(Intent intent) {
+    private boolean parseIntent(Intent intent) {
         queueUris.clear();
         queueTitles.clear();
         queueArtists.clear();
@@ -355,7 +432,26 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         queueAlbumIds.clear();
         currentIndex = 0;
 
-        if (intent == null) return;
+        if (intent == null) return false;
+        if (intent.getBooleanExtra(EXTRA_RECONNECT_SERVICE, false)
+                && MusicPlaybackService.getInstance() != null
+                && MusicPlaybackService.getInstance().hasQueue()) {
+            MusicPlaybackService svc = MusicPlaybackService.getInstance();
+            queueUris.addAll(svc.getQueueUris());
+            queueTitles.addAll(svc.getQueueTitles());
+            queueArtists.addAll(svc.getQueueArtists());
+            queueIsAudio.addAll(svc.getQueueIsAudio());
+            queueAlbumIds.addAll(svc.getQueueAlbumIds());
+            currentIndex = Math.max(0, Math.min(queueUris.size() - 1, svc.getCurrentIndex()));
+            float svcSpd = svc.getSpeed();
+            for (int i = 0; i < SPEEDS.length; i++) {
+                if (Math.abs(SPEEDS[i] - svcSpd) < 0.05f) {
+                    speedIndex = i;
+                    break;
+                }
+            }
+            return true;
+        }
         if (intent.getBooleanExtra("use_queue_transfer", false)
                 && QueueTransfer.uris != null && !QueueTransfer.uris.isEmpty()) {
             queueUris.addAll(QueueTransfer.uris);
@@ -373,7 +469,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             while (queueAlbumIds.size() < queueUris.size()) queueAlbumIds.add(0L);
             currentIndex = Math.max(0, Math.min(queueUris.size() - 1, QueueTransfer.startIndex));
             QueueTransfer.clear();
-            return;
+            return false;
         }
         ArrayList<String> uris = intent.getStringArrayListExtra(EXTRA_VIDEO_URIS);
         ArrayList<String> titles = intent.getStringArrayListExtra(EXTRA_VIDEO_TITLES);
@@ -403,6 +499,65 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             queueArtists.add("Phone Audio");
             queueIsAudio.add(isAud);
         }
+        return false;
+    }
+
+    private boolean isServiceAudioActive() {
+        return isCurrentAudio() && MusicPlaybackService.getInstance() != null;
+    }
+
+    private MediaPlayer activePlayer() {
+        MusicPlaybackService svc = isServiceAudioActive() ? MusicPlaybackService.getInstance() : null;
+        return svc != null ? svc.getMediaPlayer() : mediaPlayer;
+    }
+
+    private boolean activePrepared() {
+        MusicPlaybackService svc = isServiceAudioActive() ? MusicPlaybackService.getInstance() : null;
+        return svc != null ? svc.isPrepared() : isPrepared;
+    }
+
+    private DolbyAudioEngine activeAtmosEngine() {
+        MusicPlaybackService svc = isServiceAudioActive() ? MusicPlaybackService.getInstance() : null;
+        return svc != null ? svc.getAtmosEngine() : atmosEngine;
+    }
+
+    private void syncFromServiceUi() {
+        MusicPlaybackService svc = MusicPlaybackService.getInstance();
+        if (svc == null || !svc.hasQueue()) return;
+        currentIndex = Math.max(0, Math.min(queueUris.size() - 1, svc.getCurrentIndex()));
+        isPrepared = svc.isPrepared();
+        sleepMinutes = svc.getSleepMinutes();
+        updateSleepBtnLabel();
+        int dur = svc.getDuration();
+        if (seekBar != null && dur > 0) seekBar.setMax(dur);
+        if (totalTimeTv != null) totalTimeTv.setText(VideoItem.formatDuration(dur));
+        if (speedBtn != null) speedBtn.setText(SPEEDS[speedIndex] + "x");
+        refreshHeaderState();
+        updateModeVisibility();
+        updateProgress();
+        updatePlayPauseLabels();
+    }
+
+    private void requestNotificationPermissionOnce() {
+        if (requestedNotifPerm) return;
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestedNotifPerm = true;
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF_PERM);
+        }
+    }
+
+    private void toggleBackgroundAudio() {
+        boolean next = !(settings.isBackgroundAudio() && !settings.isZeroBackgroundBattery());
+        settings.setBackgroundAudio(next);
+        MusicPlaybackService.syncBackgroundPlaySetting(this);
+        if (next) {
+            requestNotificationPermissionOnce();
+            showHud("🎵 Background Play ON (keeps playing outside app)");
+        } else {
+            showHud("Background Play OFF");
+        }
+        refreshHeaderState();
     }
 
     private boolean isCurrentAudio() {
@@ -593,17 +748,40 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         actionPillsRow.addView(musicAtmosChipTv);
         musicInfoDeck.addView(actionPillsRow);
 
+        LinearLayout upNextRow = new LinearLayout(this);
+        upNextRow.setOrientation(LinearLayout.HORIZONTAL);
+        upNextRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams unLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        unLp.topMargin = UiHelper.dp(this, 10);
+        upNextRow.setLayoutParams(unLp);
+
         musicUpNextTv = new TextView(this);
         musicUpNextTv.setTextColor(Color.parseColor("#CBD5E1"));
         musicUpNextTv.setTextSize(11);
         musicUpNextTv.setGravity(Gravity.START);
         musicUpNextTv.setSingleLine(true);
         musicUpNextTv.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams unLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        unLp.topMargin = UiHelper.dp(this, 10);
-        musicUpNextTv.setLayoutParams(unLp);
-        musicInfoDeck.addView(musicUpNextTv);
+        musicUpNextTv.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        upNextRow.addView(musicUpNextTv);
+
+        musicBgPlayBtn = new TextView(this);
+        musicBgPlayBtn.setTextSize(10.5f);
+        musicBgPlayBtn.setTypeface(null, Typeface.BOLD);
+        musicBgPlayBtn.setGravity(Gravity.CENTER);
+        musicBgPlayBtn.setSingleLine(true);
+        musicBgPlayBtn.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 5),
+                UiHelper.dp(this, 10), UiHelper.dp(this, 5));
+        LinearLayout.LayoutParams bgLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bgLp.leftMargin = UiHelper.dp(this, 8);
+        musicBgPlayBtn.setLayoutParams(bgLp);
+        musicBgPlayBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleBackgroundAudio(); }
+        });
+        upNextRow.addView(musicBgPlayBtn);
+        musicInfoDeck.addView(upNextRow);
 
         // Upper Circular Icon Transport Deck for Music (YouTube Music / Spotify style)
         LinearLayout musicTransportRow = new LinearLayout(this);
@@ -857,7 +1035,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
-                if (fromUser && isPrepared) {
+                if (fromUser && activePrepared()) {
                     String posStr = VideoItem.formatDuration(progress);
                     currentTimeTv.setText(posStr);
                     showHud(posStr + " / " + totalTimeTv.getText());
@@ -871,7 +1049,11 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             @Override
             public void onStopTrackingTouch(SeekBar sb) {
                 isSeeking = false;
-                if (isPrepared && mediaPlayer != null) mediaPlayer.seekTo(sb.getProgress());
+                if (isServiceAudioActive()) {
+                    MusicPlaybackService.getInstance().seekTo(sb.getProgress());
+                } else if (isPrepared && mediaPlayer != null) {
+                    mediaPlayer.seekTo(sb.getProgress());
+                }
                 scheduleHideControls();
             }
         });
@@ -1189,10 +1371,11 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             titleTv.setText(queueTitles.get(currentIndex));
             queueCountTv.setText((currentIndex + 1) + " / " + queueUris.size());
         }
-        boolean on = atmosEngine.isAtmosEnabled();
-        String ch = atmosEngine.isAtmos71Enabled() ? " 7.1" : "";
-        atmosBadgeTv.setText(on ? "Atmos" + ch + " · " + atmosEngine.getProfile() : "Atmos OFF");
-        atmosEngine.applySpeakerBalance(mediaPlayer);
+        DolbyAudioEngine eng = activeAtmosEngine();
+        boolean on = eng.isAtmosEnabled();
+        String ch = eng.isAtmos71Enabled() ? " 7.1" : "";
+        atmosBadgeTv.setText(on ? "Atmos" + ch + " · " + eng.getProfile() : "Atmos OFF");
+        eng.applySpeakerBalance(activePlayer());
         atmosBadgeTv.setTextColor(on ? Color.BLACK : Color.parseColor("#CBD5E1"));
         atmosBadgeTv.setBackground(on
                 ? UiHelper.roundRectPx(this, UiHelper.ACCENT, 14)
@@ -1221,7 +1404,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         }
         clockBatteryTv.setVisibility(settings.isShowClockBattery() ? View.VISIBLE : View.GONE);
         if (music3dBtn != null) {
-            boolean sound3dOn = on && atmosEngine.isAtmos71Enabled();
+            boolean sound3dOn = on && eng.isAtmos71Enabled();
             music3dBtn.setText(sound3dOn ? "🎧 3D Sound: ON" : "🎧 3D Sound: OFF");
             music3dBtn.setTextColor(sound3dOn
                     ? (UiHelper.isLightTheme(this) ? Color.WHITE : UiHelper.BG_DARK)
@@ -1232,20 +1415,34 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         }
         if (musicAtmosChipTv != null) {
             musicAtmosChipTv.setText(on
-                    ? "⚡ " + atmosEngine.getProfile() + " • " + atmosEngine.getSpeakerSummary()
+                    ? "⚡ " + eng.getProfile() + " • " + eng.getSpeakerSummary()
                     : "⚡ Atmos Studio");
+        }
+        if (musicBgPlayBtn != null) {
+            boolean bgOn = settings.isBackgroundAudio() && !settings.isZeroBackgroundBattery();
+            musicBgPlayBtn.setText(bgOn ? "▶ Bg Play: ON" : "⏸ Bg Play: OFF");
+            musicBgPlayBtn.setTextColor(bgOn
+                    ? (UiHelper.isLightTheme(this) ? Color.WHITE : UiHelper.BG_DARK)
+                    : Color.parseColor("#CBD5E1"));
+            musicBgPlayBtn.setBackground(bgOn
+                    ? UiHelper.roundRectPx(this, UiHelper.ACCENT, 14)
+                    : UiHelper.borderedRectPx(this, Color.argb(170, 20, 25, 38), UiHelper.BORDER_SUBTLE, 1, 14));
+        }
+        if (isServiceAudioActive()) {
+            MusicPlaybackService.getInstance().refreshNotification();
         }
         refreshFavIcon();
     }
 
     private void toggle3dSound() {
-        boolean currentlyOn = atmosEngine.isAtmosEnabled() && atmosEngine.isAtmos71Enabled();
+        DolbyAudioEngine eng = activeAtmosEngine();
+        boolean currentlyOn = eng.isAtmosEnabled() && eng.isAtmos71Enabled();
         if (currentlyOn) {
-            atmosEngine.setAtmosEnabled(false);
+            eng.setAtmosEnabled(false);
             showHud("🎧 3D Sound OFF");
         } else {
-            atmosEngine.setAtmos71Enabled(true);
-            atmosEngine.setAtmosEnabled(true);
+            eng.setAtmos71Enabled(true);
+            eng.setAtmosEnabled(true);
             showHud("🎧 3D Sound ON (Dolby Atmos 7.1)");
         }
         refreshHeaderState();
@@ -1378,7 +1575,20 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         isPrepared = false;
 
         final boolean audio = isCurrentAudio();
-        if (!audio && !surfaceReady) return;
+        if (audio) {
+            MusicPlaybackService.setListener(serviceListener);
+            MusicPlaybackService.playQueue(
+                    this, queueUris, queueTitles, queueArtists,
+                    queueIsAudio, queueAlbumIds, currentIndex, SPEEDS[speedIndex]);
+            if (settings.isBackgroundAudio() && !settings.isZeroBackgroundBattery()) {
+                requestNotificationPermissionOnce();
+            }
+            return;
+        }
+        if (MusicPlaybackService.getInstance() != null) {
+            MusicPlaybackService.stopPlayback(this);
+        }
+        if (!surfaceReady) return;
 
         final String uriStr = queueUris.get(currentIndex);
         final Uri uri = Uri.parse(uriStr);
@@ -1620,6 +1830,11 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     }
 
     private void togglePlayPause() {
+        if (isServiceAudioActive()) {
+            MusicPlaybackService.getInstance().togglePlayPause();
+            updatePlayPauseLabels();
+            return;
+        }
         if (!isPrepared || mediaPlayer == null) return;
         if (mediaPlayer.isPlaying()) {
             mediaPlayer.pause();
@@ -1640,7 +1855,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private void updatePlayPauseLabels() {
         boolean playing = false;
         try {
-            playing = isPrepared && mediaPlayer != null && mediaPlayer.isPlaying();
+            MediaPlayer mp = activePlayer();
+            playing = activePrepared() && mp != null && mp.isPlaying();
         } catch (Exception ignored) {}
         playPauseCenterBtn.setText(playing ? "❚❚" : "▶");
         if (musicPlayPauseBtn != null) {
@@ -1702,8 +1918,12 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                     public void onClick(DialogInterface dialog, int which) {
                         handler.removeCallbacks(sleepStopRunnable);
                         sleepMinutes = mins[which];
-                        if (sleepMinutes > 0) {
+                        if (isServiceAudioActive()) {
+                            MusicPlaybackService.getInstance().setSleepTimerMinutes(sleepMinutes);
+                        } else if (sleepMinutes > 0) {
                             handler.postDelayed(sleepStopRunnable, sleepMinutes * 60L * 1000L);
+                        }
+                        if (sleepMinutes > 0) {
                             updateSleepBtnLabel();
                             showHud("Sleep Timer: " + sleepMinutes + "m");
                         } else {
@@ -1716,15 +1936,24 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     }
 
     private void seekBy(int deltaMs) {
-        if (!isPrepared || mediaPlayer == null) return;
-        int dur = Math.max(0, mediaPlayer.getDuration());
-        int target = Math.max(0, Math.min(dur, mediaPlayer.getCurrentPosition() + deltaMs));
-        mediaPlayer.seekTo(target);
+        MediaPlayer mp = activePlayer();
+        if (!activePrepared() || mp == null) return;
+        int dur = Math.max(0, mp.getDuration());
+        int target = Math.max(0, Math.min(dur, mp.getCurrentPosition() + deltaMs));
+        if (isServiceAudioActive()) {
+            MusicPlaybackService.getInstance().seekTo(target);
+        } else {
+            mp.seekTo(target);
+        }
         updateProgress();
         scheduleHideControls();
     }
 
     private void playNext(boolean userInitiated) {
+        if (isServiceAudioActive()) {
+            MusicPlaybackService.getInstance().playNext(userInitiated);
+            return;
+        }
         if (queueUris.size() <= 1) {
             if (!userInitiated && SettingsStore.REPEAT_ALL.equals(settings.getRepeatMode())) {
                 playAtIndex(currentIndex);
@@ -1743,6 +1972,10 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     }
 
     private void playPrev() {
+        if (isServiceAudioActive()) {
+            MusicPlaybackService.getInstance().playPrev();
+            return;
+        }
         if (queueUris.size() <= 1) return;
         playAtIndex(currentIndex - 1);
     }
@@ -1756,6 +1989,10 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     }
 
     private void applySpeed() {
+        if (isServiceAudioActive()) {
+            MusicPlaybackService.getInstance().setPlaybackSpeed(SPEEDS[speedIndex]);
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 23 && isPrepared && mediaPlayer != null) {
             try {
                 boolean wasPlaying = mediaPlayer.isPlaying();
@@ -2063,9 +2300,10 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
 
     private void showAtmosOverlay() {
         overlayContainer.removeAllViews();
-        int sessionId = (mediaPlayer != null && isPrepared) ? mediaPlayer.getAudioSessionId() : 0;
+        MediaPlayer mp = activePlayer();
+        int sessionId = (mp != null && activePrepared()) ? mp.getAudioSessionId() : 0;
         ScrollView panel = DolbyDialogHelper.buildPanelView(
-                this, atmosEngine, sessionId,
+                this, activeAtmosEngine(), sessionId,
                 new Runnable() {
                     @Override public void run() { refreshHeaderState(); }
                 },
@@ -2199,9 +2437,10 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     }
 
     private void updateProgress() {
-        if (isPrepared && mediaPlayer != null && !isSeeking) {
+        MediaPlayer mp = activePlayer();
+        if (activePrepared() && mp != null && !isSeeking) {
             try {
-                int pos = mediaPlayer.getCurrentPosition();
+                int pos = mp.getCurrentPosition();
                 seekBar.setProgress(pos);
                 currentTimeTv.setText(VideoItem.formatDuration(pos));
             } catch (Exception ignored) {}
@@ -2209,6 +2448,10 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     }
 
     private void saveCurrentPosition() {
+        if (isServiceAudioActive()) {
+            MusicPlaybackService.getInstance().saveCurrentPosition();
+            return;
+        }
         if (isPrepared && mediaPlayer != null && currentIndex >= 0 && currentIndex < queueUris.size()) {
             try {
                 settings.savePosition(
@@ -2302,10 +2545,14 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         saveCurrentPosition();
         boolean keepPlaying = !settings.isZeroBackgroundBattery()
                 && isCurrentAudio() && settings.isBackgroundAudio();
-        if (!keepPlaying && isPrepared && mediaPlayer != null) {
+        MediaPlayer mp = activePlayer();
+        if (!keepPlaying && activePrepared() && mp != null) {
             try {
-                if (mediaPlayer.isPlaying()) mediaPlayer.pause();
+                if (mp.isPlaying()) mp.pause();
             } catch (Exception ignored) {}
+            if (isServiceAudioActive()) {
+                MusicPlaybackService.getInstance().refreshNotification();
+            }
             updatePlayPauseLabels();
         }
     }
@@ -2315,7 +2562,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         super.onStop();
         boolean keepPlaying = !settings.isZeroBackgroundBattery()
                 && isCurrentAudio() && settings.isBackgroundAudio();
-        if (!keepPlaying) {
+        if (!keepPlaying && !isServiceAudioActive()) {
             atmosEngine.releaseEffects();
         }
     }
@@ -2324,7 +2571,14 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     protected void onDestroy() {
         saveCurrentPosition();
         handler.removeCallbacksAndMessages(null);
+        MusicPlaybackService.setListener(null);
         releasePlayer();
+        boolean keepService = isCurrentAudio()
+                && settings.isBackgroundAudio()
+                && !settings.isZeroBackgroundBattery();
+        if (!keepService && MusicPlaybackService.getInstance() != null) {
+            MusicPlaybackService.stopPlayback(this);
+        }
         super.onDestroy();
     }
 
