@@ -17,6 +17,11 @@
 
 - **Latest Release:** [Releases Page](https://github.com/skt019/iPlay/releases/latest)
 - **Direct APK Download:** [iPlay-v4.1.apk](https://github.com/skt019/iPlay/releases/latest/download/iPlay-v4.1.apk)
+- **Obtainium Config:** [`obtainium.json`](obtainium.json) · **Source URL for Obtainium:** `https://github.com/skt019/iPlay`
+
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.buddyapps.atmosplayer%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fskt019%2FiPlay%22%2C%22author%22%3A%22skt019%22%2C%22name%22%3A%22iPlay%22%7D">
+  <img src="assets/badges/badge_obtainium.png" alt="Get it on Obtainium" height="52" />
+</a>
 
 ---
 
