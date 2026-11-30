@@ -1,0 +1,3 @@
+iPlay v4.4:
+- New Transparent iPlay Logo & App Icon: Glowing purple-magenta iPlay icon with clean background-erased PNG transparency across launcher, top header, mini-player, menus, settings & update dialogs
+- Includes Private Vault Playlist (🔒 Private 4-Digit PIN), Pop-up Video (PiP), Seekbar Frame Previews & Dolby Atmos 7.1

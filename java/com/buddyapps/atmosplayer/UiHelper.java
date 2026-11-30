@@ -320,10 +320,16 @@ public class UiHelper {
     /** Creates a rounded iPlay logo ImageView for headers, dialogs, and about footers. */
     public static ImageView makeAppLogoView(Context ctx, int sizeDp) {
         final int px = dp(ctx, sizeDp);
-        final float radius = dp(ctx, Math.max(4, Math.round(sizeDp * 0.22f)));
+        final int radiusDp = Math.max(4, Math.round(sizeDp * 0.22f));
+        final float radius = dp(ctx, radiusDp);
         ImageView iv = new ImageView(ctx);
         iv.setImageResource(R.drawable.ic_launcher);
-        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        if (isLightTheme(ctx)) {
+            int pad = dp(ctx, Math.max(2, sizeDp / 10));
+            iv.setPadding(pad, pad, pad, pad);
+            iv.setBackground(roundRectPx(ctx, Color.parseColor("#0D0820"), radiusDp));
+        }
         iv.setLayoutParams(new LinearLayout.LayoutParams(px, px));
         iv.setOutlineProvider(new ViewOutlineProvider() {
             @Override

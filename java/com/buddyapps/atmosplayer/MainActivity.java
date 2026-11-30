@@ -151,8 +151,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 24;
-        String verName = "4.3";
+        int curCode = 25;
+        String verName = "4.4";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -198,9 +198,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Private Vault Playlist (🔒 Private): Set a 4-digit PIN lock and move videos into 🔒 Private so they disappear from Gallery, File Managers & all other tabs.",
-                "• Restore or Delete Anytime: Unlock 🔒 Private with your 4-digit PIN to watch, restore videos back to phone storage, or change your PIN.",
-                "• Pop-up Video Player (PiP), Seekbar Frame Preview & Music Wave Visualizer included."
+                "• New Transparent iPlay Logo & App Icon: Custom glowing purple-magenta iPlay icon with clean background-erased edges across launcher, header, mini-player, menus, settings & updates.",
+                "• Private Vault Playlist (🔒 Private): 4-digit PIN lock + Move to Private so locked videos stay hidden from Phone Gallery, File Managers & public tabs.",
+                "• Pop-up Video Player (PiP), Seekbar Frame Preview, Music Wave Visualizer & Dolby Atmos 7.1."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
