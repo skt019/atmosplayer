@@ -1,0 +1,4 @@
+v7.2 KMPlayer Pro UI + Favourite Fix:
+- Fixed Favourite playlist persistence bug (always auto-initializes Favourite playlist across existing installs, refreshes Videos/Music split immediately on return, and adds 1-tap Video & Music Favourite star controls).
+- KMPlayer-style Pro Video Player UI: Top HW/HW+/SW Decoder switcher, scrollable frosted Quick Tools ribbon (Zoom, Mirror, HD Snap, A-B Loop, Audio-Only, Bookmarks, Frame Step, External .srt/.ass Subtitle loader & Audio/Subtitle Delay Sync), Horizontal Swipe Seek, 200% Volume Boost, Remaining Time toggle & 0.25x-4.0x Speed Sheet.
+- Rich Flagship Music Player UI: Circular Vinyl Turntable & Neon Spectrum Halo visualizers (4 modes), live codec tag pill, Quick Pro Studio chip bar & glowing gradient controls.

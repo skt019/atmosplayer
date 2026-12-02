@@ -155,8 +155,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 31;
-        String verName = "7.1";
+        int curCode = 32;
+        String verName = "7.2";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -202,9 +202,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Universal All-Format Engine (LibVLC FFmpeg + Android HW): Now plays virtually EVERY video & audio format — MKV, AVI, FLV, WMV, MOV, TS, M2TS, VOB, MPG, RMVB, DivX, 10-bit HEVC, AV1, AC3, E-AC3, DTS, TrueHD, ALAC, WMA, APE, WV, DSF & AIFF!",
-                "• Smart All-Format Library Discovery: Automatically indexes exotic containers across Videos, Music & Folders plus opens any media file directly from WhatsApp, Telegram or File Managers.",
-                "• Clean Standard App Size: Replaced heavy uncompressed asset bloat with sleek HD studio artwork while bundling real universal FFmpeg codecs & full Dolby Atmos 7.1 DSP!"
+                "• Fixed ★ Favourite Split & Sync: Videos and Songs now save reliably into ★ Favourite (separated cleanly into 🎬 Videos & ♫ Music tabs!), plus 1-tap ☆/★ Favourite right on Video & Music Player.",
+                "• KMPlayer Pro Video UI: New frosted Quick Tools ribbon (Zoom, Mirror, Snap, A-B Loop, Audio Only, Bookmarks, Frame Step, Load .srt/.ass Subtitles & Delay Sync), HW/SW Decoder toggle, Horizontal Swipe Seek, 200% Volume Boost & Speed Slider Sheet!",
+                "• Rich Flagship Music UI: Circular Vinyl Turntable & Neon Spectrum Halo visualizers (4 styles), floating codec tag, 1-tap Pro Studio chips (Mood/Pitch, Lyrics, Covers, Sleep, Queue) & glowing gradient transport!"
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -257,6 +257,8 @@ public class MainActivity extends Activity {
         updateMiniPlayerBar();
         if (hasAnyMediaPermission() && (!hasLoadedLibrary || MediaRepository.consumeLibraryDirty())) {
             reloadLibraryAsync(false);
+        } else if (activeTab == TAB_PLAYLISTS) {
+            reloadPlaylistState();
         }
     }
 
@@ -1395,12 +1397,39 @@ public class MainActivity extends Activity {
         return ordered;
     }
 
+    private VideoItem resolvePlaylistMediaItem(String uri) {
+        if (uri == null || uri.isEmpty()) return null;
+        VideoItem v = library.byUri.get(uri);
+        if (v != null) return v;
+        for (VideoItem item : library.allVideos) {
+            if (uri.equals(item.uriString) || uri.equals(item.path)) return item;
+        }
+        for (VideoItem item : library.allMusic) {
+            if (uri.equals(item.uriString) || uri.equals(item.path)) return item;
+        }
+        // Fallback when item is a <5s short clip hidden by !showShortClips or opened externally
+        android.net.Uri u = android.net.Uri.parse(uri);
+        String name = u.getLastPathSegment();
+        if (name == null || name.isEmpty()) name = "Saved Media";
+        boolean isAud = MediaRepository.isKnownAudioExtension(uri)
+                || uri.contains("/audio/");
+        VideoItem fallback = new VideoItem();
+        fallback.uriString = uri;
+        fallback.displayName = name;
+        fallback.title = name;
+        fallback.isAudio = isAud;
+        fallback.artist = isAud ? "Music" : "";
+        fallback.folderName = "Saved";
+        fallback.mimeType = isAud ? "audio/*" : "video/*";
+        return fallback;
+    }
+
     private int[] countFavouriteSplit(PlaylistStore.Playlist fav) {
         int vids = 0;
         int mus = 0;
         if (fav != null) {
             for (String uri : fav.videoUris) {
-                VideoItem v = library.byUri.get(uri);
+                VideoItem v = resolvePlaylistMediaItem(uri);
                 if (v != null) {
                     if (v.isAudio) mus++;
                     else vids++;
@@ -1427,7 +1456,7 @@ public class MainActivity extends Activity {
                 && PlaylistStore.ID_FAVOURITE.equals(openedPlaylist.id);
         boolean wantMusic = (favFilter == FAV_FILTER_MUSIC);
         for (String uri : p.videoUris) {
-            VideoItem v = library.byUri.get(uri);
+            VideoItem v = resolvePlaylistMediaItem(uri);
             if (v != null && (!splitFav || v.isAudio == wantMusic) && matchesSearch(v)) out.add(v);
         }
         return out;
@@ -2339,7 +2368,11 @@ public class MainActivity extends Activity {
 
     private void openPlaylistWithPinCheck(final PlaylistStore.Playlist playlist) {
         if (!PlaylistStore.ID_PRIVATE.equals(playlist.id)) {
-            openedPlaylist = playlist;
+            PlaylistStore.Playlist fresh = playlist;
+            for (PlaylistStore.Playlist item : playlistStore.getAll()) {
+                if (item.id.equals(playlist.id)) { fresh = item; break; }
+            }
+            openedPlaylist = fresh;
             rebuildSubHeader();
             rebuildVisibleRows();
             return;

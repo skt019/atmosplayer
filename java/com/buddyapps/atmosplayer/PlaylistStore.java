@@ -38,20 +38,14 @@ public class PlaylistStore {
     }
 
     private void ensureDefaultFavorites() {
-        if (!prefs.contains(KEY_PLAYLISTS)) {
-            List<Playlist> initial = new ArrayList<>();
-            Playlist fav = new Playlist();
-            fav.id = ID_FAVOURITE;
-            fav.name = "Favourite";
-            fav.createdAt = System.currentTimeMillis();
-            initial.add(fav);
-            saveAll(initial);
-        }
+        getAll();
     }
 
     public synchronized List<Playlist> getAll() {
         List<Playlist> result = new ArrayList<>();
         String raw = prefs.getString(KEY_PLAYLISTS, "[]");
+        boolean hasFav = false;
+        boolean needsSave = !prefs.contains(KEY_PLAYLISTS);
         try {
             JSONArray arr = new JSONArray(raw);
             for (int i = 0; i < arr.length(); i++) {
@@ -59,8 +53,12 @@ public class PlaylistStore {
                 Playlist p = new Playlist();
                 p.id = obj.optString("id", UUID.randomUUID().toString());
                 p.name = obj.optString("name", "Playlist");
-                if (ID_FAVOURITE.equals(p.id) && "Favorites".equals(p.name)) {
-                    p.name = "Favourite";
+                if (ID_FAVOURITE.equals(p.id)) {
+                    hasFav = true;
+                    if ("Favorites".equals(p.name)) {
+                        p.name = "Favourite";
+                        needsSave = true;
+                    }
                 }
                 p.createdAt = obj.optLong("createdAt", System.currentTimeMillis());
                 JSONArray uris = obj.optJSONArray("uris");
@@ -73,6 +71,18 @@ public class PlaylistStore {
                 result.add(p);
             }
         } catch (JSONException ignored) {
+            needsSave = true;
+        }
+        if (!hasFav) {
+            Playlist fav = new Playlist();
+            fav.id = ID_FAVOURITE;
+            fav.name = "Favourite";
+            fav.createdAt = System.currentTimeMillis();
+            result.add(0, fav);
+            needsSave = true;
+        }
+        if (needsSave) {
+            saveAll(result);
         }
         return result;
     }
@@ -120,6 +130,7 @@ public class PlaylistStore {
     }
 
     public synchronized void deletePlaylist(String id) {
+        if (ID_FAVOURITE.equals(id)) return;
         List<Playlist> list = getAll();
         for (int i = 0; i < list.size(); i++) {
             if (list.get(i).id.equals(id)) {
@@ -131,6 +142,7 @@ public class PlaylistStore {
     }
 
     public synchronized boolean addVideoToPlaylist(String playlistId, String videoUri) {
+        if (playlistId == null || videoUri == null || videoUri.isEmpty()) return false;
         List<Playlist> list = getAll();
         for (Playlist p : list) {
             if (p.id.equals(playlistId)) {
@@ -141,6 +153,16 @@ public class PlaylistStore {
                 }
                 return false;
             }
+        }
+        if (ID_FAVOURITE.equals(playlistId)) {
+            Playlist fav = new Playlist();
+            fav.id = ID_FAVOURITE;
+            fav.name = "Favourite";
+            fav.createdAt = System.currentTimeMillis();
+            fav.videoUris.add(videoUri);
+            list.add(0, fav);
+            saveAll(list);
+            return true;
         }
         return false;
     }
