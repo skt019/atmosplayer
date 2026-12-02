@@ -1,0 +1,5 @@
+v6.0 Pro Flagship Edition (~50 MB Studio Build):
+- Pro Video Tools: 2.0x Long-Press Hold Speed, Pinch-to-Zoom (1.0x–3.0x) + Mirror Flip, HD Frame Snapshot to Gallery, Jump to Time & Frame Step, Video Bookmarks, A-B Loop & Audio-Only mode.
+- Pro Music & Mood Studio: Slowed + Reverb, Nightcore & Deep Vocal presets (0.25x–3.0x Speed + Pitch), .lrc Lyrics & Codec Analyzer, 3 Visualizer Styles & Pro Queue Manager (Play Next / Remove / Shuffle).
+- 25 Ultra-HD 2K Studio Cover Artworks bundled right inside the APK + Stop After Current Track Sleep Timer.
+- Streamlined Music library (removed Ambient & Sleep clutter while keeping Dolby Atmos 7.1 + Live 7.1 Test).

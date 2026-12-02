@@ -180,6 +180,8 @@ public class MusicPlaybackService extends Service {
     private MediaPlayer mediaPlayer;
     private boolean isPrepared = false;
     private float speed = 1.0f;
+    private float pitch = 1.0f;
+    private boolean stopAfterTrack = false;
     private boolean pausedByAudioFocus = false;
     private boolean isForegroundStarted = false;
     private int sleepMinutes = 0;
@@ -498,6 +500,8 @@ public class MusicPlaybackService extends Service {
     public List<Long> getQueueAlbumIds() { return new ArrayList<>(queueAlbumIds); }
     public int getCurrentIndex() { return currentIndex; }
     public float getSpeed() { return speed; }
+    public float getPitch() { return pitch; }
+    public boolean isStopAfterTrack() { return stopAfterTrack; }
     public int getSleepMinutes() { return sleepMinutes; }
     public boolean isPrepared() { return isPrepared; }
     public MediaPlayer getMediaPlayer() { return mediaPlayer; }
@@ -552,8 +556,46 @@ public class MusicPlaybackService extends Service {
     }
 
     public void setPlaybackSpeed(float newSpeed) {
-        speed = newSpeed;
+        speed = Math.max(0.25f, Math.min(4.0f, newSpeed));
         applySpeed();
+    }
+
+    public void setPlaybackPitch(float newPitch) {
+        pitch = Math.max(0.5f, Math.min(2.0f, newPitch));
+        if (settings != null) settings.setAudioPitch(pitch);
+        applySpeed();
+    }
+
+    public void setStopAfterTrack(boolean stop) {
+        this.stopAfterTrack = stop;
+    }
+
+    public synchronized boolean moveQueueItemToNext(int fromIdx) {
+        if (fromIdx < 0 || fromIdx >= queueUris.size() || fromIdx == currentIndex) return false;
+        String u = queueUris.remove(fromIdx);
+        String t = queueTitles.remove(fromIdx);
+        String a = queueArtists.remove(fromIdx);
+        boolean ia = fromIdx < queueIsAudio.size() ? queueIsAudio.remove(fromIdx) : true;
+        long aid = fromIdx < queueAlbumIds.size() ? queueAlbumIds.remove(fromIdx) : 0L;
+        if (fromIdx < currentIndex) currentIndex--;
+        int insertAt = Math.min(queueUris.size(), currentIndex + 1);
+        queueUris.add(insertAt, u);
+        queueTitles.add(insertAt, t);
+        queueArtists.add(insertAt, a);
+        queueIsAudio.add(insertAt, ia);
+        queueAlbumIds.add(insertAt, aid);
+        return true;
+    }
+
+    public synchronized boolean removeQueueItem(int idx) {
+        if (queueUris.size() <= 1 || idx < 0 || idx >= queueUris.size() || idx == currentIndex) return false;
+        queueUris.remove(idx);
+        queueTitles.remove(idx);
+        queueArtists.remove(idx);
+        if (idx < queueIsAudio.size()) queueIsAudio.remove(idx);
+        if (idx < queueAlbumIds.size()) queueAlbumIds.remove(idx);
+        if (idx < currentIndex) currentIndex--;
+        return true;
     }
 
     public void setSleepTimerMinutes(int mins) {
@@ -643,7 +685,12 @@ public class MusicPlaybackService extends Service {
                 public void onCompletion(MediaPlayer mp) {
                     settings.savePosition(uriStr, mp.getDuration(), mp.getDuration());
                     String rep = settings.getRepeatMode();
-                    if (SettingsStore.REPEAT_ONE.equals(rep)) {
+                    if (stopAfterTrack) {
+                        stopAfterTrack = false;
+                        updateNotificationAndSession();
+                        notifyPlayState(false);
+                        if (uiListener != null) uiListener.onSleepTimerExpired();
+                    } else if (SettingsStore.REPEAT_ONE.equals(rep)) {
                         playAtIndex(currentIndex);
                     } else if (settings.isAutoPlayNext()) {
                         if (SettingsStore.REPEAT_ALL.equals(rep)
@@ -771,6 +818,7 @@ public class MusicPlaybackService extends Service {
                 boolean wasPlaying = mediaPlayer.isPlaying();
                 PlaybackParams params = mediaPlayer.getPlaybackParams();
                 params.setSpeed(speed);
+                params.setPitch(pitch);
                 mediaPlayer.setPlaybackParams(params);
                 if (!wasPlaying) mediaPlayer.pause();
             } catch (Throwable ignored) {}

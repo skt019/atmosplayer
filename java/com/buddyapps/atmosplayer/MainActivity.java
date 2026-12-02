@@ -155,8 +155,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 28;
-        String verName = "5.0";
+        int curCode = 29;
+        String verName = "6.0";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -202,9 +202,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Fixed Dolby Atmos Engine + Live 🎧 7.1 Test: Native HAL Equalizer + tight BassBoost + clean Virtualizer now deliver clear Atmos 7.1 sound on Speaker, Wired & Bluetooth—test it live inside Dolby Atmos Studio!",
-                "• Ultra-Glassy Liquid Glass Look + Dark Rainbow Developer Badge: Luminous ambient aurora orbs, specular frosted glass cards/docks & dark rainbow name styling.",
-                "• Pro Additions: 🌙 Ambient & Sleep Audio Studio (Rain, Ocean, Cosmic 432Hz, 7.1 Demo), 9 HD Studio Cover Themes (🎨), Video A-B Loop (🔁), Listen Audio Only (🎧) & Library Stats (📊)."
+                "• Pro Video Suite: Hold screen for 2.0x speed, Pinch-to-Zoom (1.0x–3.0x) & Mirror Flip, 📸 HD Frame Snapshot to Gallery, ⏱ Jump/Frame Step, 🔖 Bookmarks, 🔁 A-B Loop & 🎧 Audio-Only mode.",
+                "• Pro Music & Mood Studio: 🎛 Slowed + Reverb, Nightcore & Deep Vocal presets (Speed 0.25x–3.0x + Pitch control), 🎤 .lrc Lyrics & Codec Analyzer, 🌊 3 Visualizer Styles & Pro Queue Manager.",
+                "• 25 Ultra-HD 2K Studio Covers (~50 MB Pro Edition): Tap 🎨 Cover Gallery in Music Player to switch between 25 crafted 2048px artworks, plus Stop After Current Track sleep option & streamlined Music library!"
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -726,12 +726,6 @@ public class MainActivity extends Activity {
                 showQuickThemePicker();
             }
         });
-        addMenuRow(card, "🌙 Ambient & Sleep Audio", new Runnable() {
-            @Override public void run() {
-                popup.dismiss();
-                openAmbientAudioStudio();
-            }
-        });
         addMenuRow(card, "📊 Library Stats", new Runnable() {
             @Override public void run() {
                 popup.dismiss();
@@ -838,7 +832,7 @@ public class MainActivity extends Activity {
     }
 
     private void showQuickThemePicker() {
-        new AlertDialog.Builder(this)
+                new AlertDialog.Builder(this)
                 .setTitle("Select App Theme")
                 .setItems(SettingsStore.THEMES, new DialogInterface.OnClickListener() {
                     @Override
@@ -850,48 +844,6 @@ public class MainActivity extends Activity {
                         rebuildVisibleRows();
                     }
                 })
-                .show();
-    }
-
-    private void openAmbientAudioStudio() {
-        final String[] names = {
-                "🎧 Dolby Atmos 7.1 Spatial Demo",
-                "🌧 Midnight Rain Focus",
-                "🌊 Ocean Waves Sleep",
-                "🌌 Deep Cosmic 432Hz Pad"
-        };
-        final String[] files = {
-                "dolby_71_test.wav",
-                "rain_focus.wav",
-                "ocean_waves.wav",
-                "cosmic_432hz.wav"
-        };
-        final String[] artists = {
-                "iPlay 7.1 Surround Test",
-                "iPlay Focus Ambience",
-                "iPlay Sleep Soundscape",
-                "iPlay Deep 432Hz Drone"
-        };
-        new AlertDialog.Builder(this)
-                .setTitle("🌙 Ambient & Sleep Audio Studio")
-                .setItems(names, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        List<VideoItem> list = new ArrayList<>();
-                        for (int i = 0; i < files.length; i++) {
-                            VideoItem v = new VideoItem();
-                            v.isAudio = true;
-                            v.uriString = DolbyAudioEngine.ASSET_PREFIX + "ambient/" + files[i];
-                            v.title = names[i];
-                            v.displayName = files[i];
-                            v.artist = artists[i];
-                            v.folderName = "iPlay Ambient Studio";
-                            list.add(v);
-                        }
-                        openPlayer(list, which);
-                    }
-                })
-                .setNegativeButton("Close", null)
                 .show();
     }
 
@@ -1107,15 +1059,6 @@ public class MainActivity extends Activity {
                             : (musicFilter == MUSIC_RECENT ? "Recent Music" : "All Music");
                     addPlayAllStrip(title, getFilteredMusicItems());
                 }
-                TextView ambBanner = UiHelper.makePill(this, "🌙 Ambient & Sleep Studio (Dolby 3D + 7.1 Test)", false);
-                LinearLayout.LayoutParams amLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                amLp.topMargin = UiHelper.dp(this, 6);
-                ambBanner.setLayoutParams(amLp);
-                ambBanner.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { openAmbientAudioStudio(); }
-                });
-                subHeaderBox.addView(ambBanner);
             }
 
         } else if (activeTab == TAB_PLAYLISTS) {

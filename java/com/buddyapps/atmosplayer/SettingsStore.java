@@ -70,7 +70,23 @@ public class SettingsStore {
             "covers/cover_emerald_zen.png",
             "covers/cover_cosmic_nebula.png",
             "covers/cover_obsidian_gold.png",
-            "covers/cover_sunset_synth.png"
+            "covers/cover_sunset_synth.png",
+            "covers/cover_midnight_sapphire.png",
+            "covers/cover_violet_prism.png",
+            "covers/cover_neon_tokyo.png",
+            "covers/cover_solar_flare.png",
+            "covers/cover_arctic_crystal.png",
+            "covers/cover_ruby_velvet.png",
+            "covers/cover_jade_lotus.png",
+            "covers/cover_cobalt_atmos.png",
+            "covers/cover_rose_quartz.png",
+            "covers/cover_eclipse_halo.png",
+            "covers/cover_electric_lime.png",
+            "covers/cover_amber_lounge.png",
+            "covers/cover_deep_ocean.png",
+            "covers/cover_platinum_frost.png",
+            "covers/cover_midnight_bloom.png",
+            "covers/cover_velvet_indigo.png"
     };
 
     private final SharedPreferences prefs;
@@ -160,6 +176,43 @@ public class SettingsStore {
     public void setStudioCoverIndex(int idx) {
         int safe = ((idx % STUDIO_COVERS.length) + STUDIO_COVERS.length) % STUDIO_COVERS.length;
         prefs.edit().putInt("studio_cover_idx", safe).apply();
+    }
+
+    public int getMusicVisStyle() { return prefs.getInt("music_vis_style", 0); }
+    public void setMusicVisStyle(int style) {
+        prefs.edit().putInt("music_vis_style", ((style % 3) + 3) % 3).apply();
+    }
+
+    public float getAudioPitch() { return prefs.getFloat("audio_pitch", 1.0f); }
+    public void setAudioPitch(float p) {
+        prefs.edit().putFloat("audio_pitch", Math.max(0.5f, Math.min(2.0f, p))).apply();
+    }
+
+    public java.util.List<String> getVideoBookmarks(String uri) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (uri == null) return out;
+        String raw = posPrefs.getString("bm_" + uri.hashCode(), "[]");
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                out.add(arr.getString(i));
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    public void addVideoBookmark(String uri, int posMs, String label) {
+        if (uri == null) return;
+        java.util.List<String> cur = getVideoBookmarks(uri);
+        cur.add(posMs + "|" + (label != null ? label : "Bookmark"));
+        org.json.JSONArray arr = new org.json.JSONArray();
+        for (String s : cur) arr.put(s);
+        posPrefs.edit().putString("bm_" + uri.hashCode(), arr.toString()).apply();
+    }
+
+    public void clearVideoBookmarks(String uri) {
+        if (uri == null) return;
+        posPrefs.edit().remove("bm_" + uri.hashCode()).apply();
     }
 
     public String getVideoEnhancePreset() { return prefs.getString("vid_enh_preset", ENH_STANDARD); }
