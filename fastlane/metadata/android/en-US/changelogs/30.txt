@@ -1,0 +1,5 @@
+v7.0 Universal Codec Edition (Clean Standard App Size):
+- Universal All-Format Playback (Bundled LibVLC FFmpeg + Hardware MediaPlayer): Plays MKV, AVI, FLV, WMV, MOV, WebM, TS, M2TS, VOB, MPG, RMVB, DivX, Xvid, HEVC, AV1, AC3, E-AC3, DTS, TrueHD, ALAC, FLAC, WMA, APE, WV, DSF, AIFF, Opus, Ogg, WAV & MP3 seamlessly.
+- Automatic fallback to LibVLC whenever Android MediaPlayer hits unsupported audio/video codecs (e.g. MKV/MP4 with AC3/DTS) + full Dolby Atmos 7.1 EQ & Audio/Subtitle track switching.
+- Expanded MediaStore & Intent filters to detect all containers in Library & File Managers.
+- Optimized artwork assets so the APK keeps a clean, natural standard size (~24 MB) with zero artificial bloat.

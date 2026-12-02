@@ -40,9 +40,7 @@ import android.media.AudioManager;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
-import android.media.MediaPlayer;
 import android.media.MediaScannerConnection;
-import android.media.PlaybackParams;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
@@ -151,7 +149,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private boolean noisyRegistered = false;
     private boolean deviceCbRegistered = false;
 
-    private MediaPlayer mediaPlayer;
+    private UniversalPlayer mediaPlayer;
     private DolbyAudioEngine atmosEngine;
     private SettingsStore settings;
 
@@ -280,7 +278,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private final Runnable eqVisRunnable = new Runnable() {
         @Override
         public void run() {
-            MediaPlayer mp = activePlayer();
+            UniversalPlayer mp = activePlayer();
             if (!isForeground || !isCurrentAudio() || !activePrepared() || mp == null) return;
             boolean playing = false;
             try { playing = mp.isPlaying(); } catch (Exception ignored) {}
@@ -308,7 +306,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         public void run() {
             sleepMinutes = 0;
             updateSleepBtnLabel();
-            MediaPlayer mp = activePlayer();
+            UniversalPlayer mp = activePlayer();
             if (activePrepared() && mp != null) {
                 try {
                     if (mp.isPlaying()) {
@@ -323,7 +321,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private final Runnable progressRunnable = new Runnable() {
         @Override
         public void run() {
-            MediaPlayer mp = activePlayer();
+            UniversalPlayer mp = activePlayer();
             if (!isForeground || !activePrepared() || mp == null) return;
             boolean playing = false;
             try { playing = mp.isPlaying(); } catch (Exception ignored) {}
@@ -432,7 +430,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private final Runnable routeReattachRunnable = new Runnable() {
         @Override
         public void run() {
-            MediaPlayer mp = activePlayer();
+            UniversalPlayer mp = activePlayer();
             if (!isServiceAudioActive() && isPrepared && mp != null && atmosEngine != null) {
                 atmosEngine.reattachSession();
                 atmosEngine.applySpeakerBalance(mp);
@@ -581,11 +579,12 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         applyConfiguredOrientation();
         applyVideoEnhanceFilter();
         updateClockBattery(true);
-        MediaPlayer mp = activePlayer();
+        UniversalPlayer mp = activePlayer();
         if (activePrepared() && mp != null) {
             try {
                 DolbyAudioEngine eng = activeAtmosEngine();
-                eng.attachToSession(mp.getAudioSessionId());
+                int sid = mp.getAudioSessionId();
+                if (sid > 0) eng.attachToSession(sid);
                 eng.applySpeakerBalance(mp);
             } catch (Exception ignored) {}
         }
@@ -690,7 +689,9 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         } else if (intent.getData() != null) {
             Uri u = intent.getData();
             String mime = intent.getType();
-            boolean isAud = (mime != null && mime.startsWith("audio/")) || u.toString().contains("/audio/");
+            boolean isAud = (mime != null && mime.startsWith("audio/"))
+                    || u.toString().contains("/audio/")
+                    || MediaRepository.isKnownAudioExtension(u.toString());
             queueUris.add(u.toString());
             String seg = u.getLastPathSegment();
             queueTitles.add(seg != null ? seg : "Media");
@@ -704,7 +705,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         return isCurrentAudio() && MusicPlaybackService.getInstance() != null;
     }
 
-    private MediaPlayer activePlayer() {
+    private UniversalPlayer activePlayer() {
         MusicPlaybackService svc = isServiceAudioActive() ? MusicPlaybackService.getInstance() : null;
         return svc != null ? svc.getMediaPlayer() : mediaPlayer;
     }
@@ -1811,7 +1812,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     }
 
     private void showJumpAndFrameDialog() {
-        final MediaPlayer mp = activePlayer();
+        final UniversalPlayer mp = activePlayer();
         if (!activePrepared() || mp == null) return;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -1876,7 +1877,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private void showBookmarksDialog() {
         if (currentIndex < 0 || currentIndex >= queueUris.size()) return;
         final String uri = queueUris.get(currentIndex);
-        final MediaPlayer mp = activePlayer();
+        final UniversalPlayer mp = activePlayer();
         final List<String> bms = settings.getVideoBookmarks(uri);
         List<String> items = new ArrayList<>();
         items.add("➕ Save Bookmark at Current Time");
@@ -1980,6 +1981,10 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
 
         StringBuilder info = new StringBuilder();
         info.append("Track: ").append(title).append("\nArtist: ").append(artist);
+        UniversalPlayer active = activePlayer();
+        if (active != null && active.isPrepared()) {
+            info.append("\n").append(active.getDetailedCodecInfo());
+        }
         MediaExtractor mex = new MediaExtractor();
         String foundPath = null;
         try {
@@ -2053,7 +2058,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     }
 
     private void handleAbLoopTap() {
-        MediaPlayer mp = activePlayer();
+        UniversalPlayer mp = activePlayer();
         if (!activePrepared() || mp == null) return;
         int pos = Math.max(0, mp.getCurrentPosition());
         if (abLoopStartMs < 0) {
@@ -2323,7 +2328,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
 
     private void syncMusicVirtualView() {
         if (musicVirtualView == null) return;
-        MediaPlayer mp = activePlayer();
+        UniversalPlayer mp = activePlayer();
         boolean playing = false;
         try {
             playing = isForeground && isCurrentAudio() && activePrepared() && mp != null && mp.isPlaying();
@@ -2520,124 +2525,115 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         if (!surfaceReady) return;
 
         final String uriStr = queueUris.get(currentIndex);
-        final Uri uri = Uri.parse(uriStr);
-        mediaPlayer = new MediaPlayer();
-        try {
-            mediaPlayer.setAudioAttributes(DolbyAudioEngine.buildMediaAudioAttributes(audio));
-            if (!audio && surfaceReady && videoSurface != null) {
-                mediaPlayer.setSurface(videoSurface);
-            }
-            DolbyAudioEngine.setMediaDataSource(this, mediaPlayer, uriStr);
-            mediaPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
-                @Override
-                public void onPrepared(MediaPlayer mp) {
-                    isPrepared = true;
-                    if (!audio) {
-                        videoWidth = Math.max(1, mp.getVideoWidth());
-                        videoHeight = Math.max(1, mp.getVideoHeight());
-                        updateSurfaceSize();
-                        applyVideoEnhanceFilter();
-                        if (manualRotateState == 0 && SettingsStore.ROTATE_MATCH_VIDEO.equals(settings.getRotateMode())) {
-                            applyConfiguredOrientation();
-                        }
+        mediaPlayer = new UniversalPlayer(this, audio);
+        if (!audio && surfaceReady && videoSurface != null) {
+            mediaPlayer.setSurfaceContainerSize(rootLayout.getWidth(), rootLayout.getHeight());
+            mediaPlayer.setSurface(videoSurface);
+        }
+        mediaPlayer.setCallbacks(new UniversalPlayer.Callbacks() {
+            @Override
+            public void onPrepared(UniversalPlayer p) {
+                if (mediaPlayer != p) return;
+                isPrepared = true;
+                if (!audio) {
+                    videoWidth = Math.max(1, p.getVideoWidth());
+                    videoHeight = Math.max(1, p.getVideoHeight());
+                    updateSurfaceSize();
+                    applyVideoEnhanceFilter();
+                    if (manualRotateState == 0 && SettingsStore.ROTATE_MATCH_VIDEO.equals(settings.getRotateMode())) {
+                        applyConfiguredOrientation();
                     }
-                    int dur = Math.max(0, mp.getDuration());
-                    seekBar.setMax(dur);
-                    totalTimeTv.setText(VideoItem.formatDuration(dur));
+                }
+                int dur = Math.max(0, p.getDuration());
+                seekBar.setMax(dur);
+                totalTimeTv.setText(VideoItem.formatDuration(dur));
 
-                    int saved = settings.getSavedPosition(uriStr);
-                    if (saved > 2000 && saved < dur - 3000) {
-                        mp.seekTo(saved);
-                    }
+                int saved = settings.getSavedPosition(uriStr);
+                if (saved > 2000 && saved < dur - 3000) {
+                    p.seekTo(saved);
+                }
 
-                    autoSelectPreferredAudioTrack(mp);
-                    atmosEngine.attachToSession(mp.getAudioSessionId());
-                    atmosEngine.applySpeakerBalance(mp);
-                    applySpeed();
-                    requestAudioFocus();
-                    mp.start();
-                    handler.removeCallbacks(routeReattachRunnable);
-                    handler.postDelayed(new Runnable() {
-                        @Override public void run() {
-                            if (isPrepared && mediaPlayer != null && atmosEngine != null) {
-                                if (atmosEngine.getActiveOutputRoute().isBluetooth) {
-                                    atmosEngine.reattachSession();
-                                } else {
-                                    atmosEngine.applyCurrentSettings();
-                                }
-                                atmosEngine.applySpeakerBalance(mediaPlayer);
+                autoSelectPreferredAudioTrack(p);
+                int sid = p.getAudioSessionId();
+                if (sid > 0) atmosEngine.attachToSession(sid);
+                atmosEngine.applySpeakerBalance(p);
+                applySpeed();
+                requestAudioFocus();
+                p.start();
+                refreshHeaderState();
+                handler.removeCallbacks(routeReattachRunnable);
+                handler.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (isPrepared && mediaPlayer != null && atmosEngine != null) {
+                            if (atmosEngine.getActiveOutputRoute().isBluetooth) {
+                                atmosEngine.reattachSession();
+                            } else {
+                                atmosEngine.applyCurrentSettings();
                             }
+                            atmosEngine.applySpeakerBalance(mediaPlayer);
                         }
-                    }, 240);
+                    }
+                }, 240);
+                updatePlayPauseLabels();
+                scheduleHideControls();
+            }
+
+            @Override
+            public void onVideoSizeChanged(UniversalPlayer p, int width, int height) {
+                if (!audio && width > 0 && height > 0) {
+                    videoWidth = width;
+                    videoHeight = height;
+                    updateSurfaceSize();
+                }
+            }
+
+            @Override
+            public void onCompletion(UniversalPlayer p) {
+                if (mediaPlayer != p) return;
+                settings.savePosition(uriStr, p.getDuration(), p.getDuration());
+                if (stopAfterCurrentTrack) {
+                    stopAfterCurrentTrack = false;
+                    updateSleepBtnLabel();
                     updatePlayPauseLabels();
-                    scheduleHideControls();
+                    setControlsVisible(true);
+                    showHud("⏱ Stopped After Track");
+                    return;
                 }
-            });
-            mediaPlayer.setOnVideoSizeChangedListener(new MediaPlayer.OnVideoSizeChangedListener() {
-                @Override
-                public void onVideoSizeChanged(MediaPlayer mp, int width, int height) {
-                    if (!audio && width > 0 && height > 0) {
-                        videoWidth = width;
-                        videoHeight = height;
-                        updateSurfaceSize();
-                    }
-                }
-            });
-            mediaPlayer.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
-                @Override
-                public void onCompletion(MediaPlayer mp) {
-                    settings.savePosition(uriStr, mp.getDuration(), mp.getDuration());
-                    if (stopAfterCurrentTrack) {
-                        stopAfterCurrentTrack = false;
-                        updateSleepBtnLabel();
-                        updatePlayPauseLabels();
-                        setControlsVisible(true);
-                        showHud("⏱ Stopped After Track");
-                        return;
-                    }
-                    String rep = settings.getRepeatMode();
-                    if (SettingsStore.REPEAT_ONE.equals(rep)) {
-                        playAtIndex(currentIndex);
-                    } else if (settings.isAutoPlayNext()) {
-                        if (SettingsStore.REPEAT_ALL.equals(rep) || currentIndex < queueUris.size() - 1 || settings.isShuffle()) {
-                            playNext(false);
-                        } else {
-                            updatePlayPauseLabels();
-                            setControlsVisible(true);
-                        }
+                String rep = settings.getRepeatMode();
+                if (SettingsStore.REPEAT_ONE.equals(rep)) {
+                    playAtIndex(currentIndex);
+                } else if (settings.isAutoPlayNext()) {
+                    if (SettingsStore.REPEAT_ALL.equals(rep) || currentIndex < queueUris.size() - 1 || settings.isShuffle()) {
+                        playNext(false);
                     } else {
                         updatePlayPauseLabels();
                         setControlsVisible(true);
                     }
+                } else {
+                    updatePlayPauseLabels();
+                    setControlsVisible(true);
                 }
-            });
-            mediaPlayer.setOnErrorListener(new MediaPlayer.OnErrorListener() {
-                @Override
-                public boolean onError(MediaPlayer mp, int what, int extra) {
-                    Toast.makeText(PlayerActivity.this,
-                            "Cannot play this media format", Toast.LENGTH_SHORT).show();
-                    return true;
-                }
-            });
-            mediaPlayer.prepareAsync();
-        } catch (Exception e) {
-            Toast.makeText(this, "Error opening file: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-        }
+            }
+
+            @Override
+            public void onError(UniversalPlayer p, String message) {
+                Toast.makeText(PlayerActivity.this, message, Toast.LENGTH_SHORT).show();
+            }
+        });
+        mediaPlayer.openAndPrepareAsync(uriStr);
     }
 
-    private void autoSelectPreferredAudioTrack(MediaPlayer mp) {
+    private void autoSelectPreferredAudioTrack(UniversalPlayer mp) {
         String pref = settings.getPreferredAudioLang();
-        if (SettingsStore.AUDIO_LANG_AUTO.equals(pref)) return;
+        if (SettingsStore.AUDIO_LANG_AUTO.equals(pref) || mp == null) return;
         String targetCode = SettingsStore.AUDIO_LANG_HINDI.equals(pref) ? "hi" : "en";
         try {
-            MediaPlayer.TrackInfo[] tracks = mp.getTrackInfo();
-            for (int i = 0; i < tracks.length; i++) {
-                if (tracks[i].getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) {
-                    String lang = tracks[i].getLanguage();
-                    if (lang != null && lang.toLowerCase().startsWith(targetCode)) {
-                        mp.selectTrack(i);
-                        return;
-                    }
+            List<UniversalPlayer.TrackOption> tracks = mp.getAudioTracks();
+            for (UniversalPlayer.TrackOption t : tracks) {
+                if ((t.language != null && t.language.toLowerCase(Locale.US).startsWith(targetCode))
+                        || (t.label != null && t.label.toLowerCase(Locale.US).contains(targetCode))) {
+                    mp.selectAudioTrack(t.id);
+                    return;
                 }
             }
         } catch (Throwable ignored) {}
@@ -2649,40 +2645,25 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             return;
         }
         try {
-            MediaPlayer.TrackInfo[] tracks = mediaPlayer.getTrackInfo();
-            final List<Integer> indices = new ArrayList<>();
-            final List<String> labels = new ArrayList<>();
-            int selectedTrack = -1;
-            try {
-                selectedTrack = mediaPlayer.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO);
-            } catch (Throwable ignored) {}
-
-            int num = 1;
-            for (int i = 0; i < tracks.length; i++) {
-                if (tracks[i].getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) {
-                    String lang = tracks[i].getLanguage();
-                    String langLabel = (lang == null || lang.isEmpty() || "und".equalsIgnoreCase(lang))
-                            ? "Audio Track " + num
-                            : "Track " + num + " • " + lang.toUpperCase();
-                    if (i == selectedTrack) langLabel += "  ✓";
-                    indices.add(i);
-                    labels.add(langLabel);
-                    num++;
-                }
-            }
-            if (indices.isEmpty()) {
+            final List<UniversalPlayer.TrackOption> tracks = mediaPlayer.getAudioTracks();
+            if (tracks.isEmpty()) {
                 Toast.makeText(this, "Only 1 default audio stream in this file", Toast.LENGTH_SHORT).show();
                 return;
             }
+            final String[] labels = new String[tracks.size()];
+            for (int i = 0; i < tracks.size(); i++) {
+                UniversalPlayer.TrackOption t = tracks.get(i);
+                labels[i] = t.label + (t.selected ? "  ✓" : "");
+            }
             new AlertDialog.Builder(this)
                     .setTitle("Select Audio Track")
-                    .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    .setItems(labels, new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface dialog, int which) {
-                            try {
-                                mediaPlayer.selectTrack(indices.get(which));
-                                showHud("Audio: " + labels.get(which).replace("  ✓", ""));
-                            } catch (Throwable t) {
+                            UniversalPlayer.TrackOption chosen = tracks.get(which);
+                            if (mediaPlayer != null && mediaPlayer.selectAudioTrack(chosen.id)) {
+                                showHud("Audio: " + chosen.label);
+                            } else {
                                 Toast.makeText(PlayerActivity.this,
                                         "Could not switch audio track", Toast.LENGTH_SHORT).show();
                             }
@@ -2697,41 +2678,27 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private void showSubtitleTrackDialog() {
         if (!isPrepared || mediaPlayer == null) return;
         try {
-            MediaPlayer.TrackInfo[] tracks = mediaPlayer.getTrackInfo();
-            final List<Integer> indices = new ArrayList<>();
-            final List<String> labels = new ArrayList<>();
-            indices.add(-1);
-            labels.add("Off (No Subtitles)");
-            int num = 1;
-            for (int i = 0; i < tracks.length; i++) {
-                int type = tracks[i].getTrackType();
-                if (type == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT
-                        || type == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE) {
-                    String lang = tracks[i].getLanguage();
-                    String l = (lang == null || lang.isEmpty() || "und".equalsIgnoreCase(lang))
-                            ? "Subtitle " + num : "Subtitle " + num + " • " + lang.toUpperCase();
-                    indices.add(i);
-                    labels.add(l);
-                    num++;
-                }
+            final List<UniversalPlayer.TrackOption> tracks = mediaPlayer.getSubtitleTracks();
+            final String[] labels = new String[tracks.size() + 1];
+            labels[0] = "Off (No Subtitles)";
+            for (int i = 0; i < tracks.size(); i++) {
+                UniversalPlayer.TrackOption t = tracks.get(i);
+                labels[i + 1] = t.label + (t.selected ? "  ✓" : "");
             }
             new AlertDialog.Builder(this)
                     .setTitle("Subtitles")
-                    .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    .setItems(labels, new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface dialog, int which) {
-                            int idx = indices.get(which);
-                            try {
-                                if (idx < 0) {
-                                    for (int j = 1; j < indices.size(); j++) {
-                                        try { mediaPlayer.deselectTrack(indices.get(j)); } catch (Throwable ignored) {}
-                                    }
-                                    showHud("Subtitles OFF");
-                                } else {
-                                    mediaPlayer.selectTrack(idx);
-                                    showHud(labels.get(which));
-                                }
-                            } catch (Throwable ignored) {}
+                            if (mediaPlayer == null) return;
+                            if (which == 0) {
+                                mediaPlayer.selectSubtitleTrack(-1);
+                                showHud("Subtitles OFF");
+                            } else {
+                                UniversalPlayer.TrackOption chosen = tracks.get(which - 1);
+                                mediaPlayer.selectSubtitleTrack(chosen.id);
+                                showHud(chosen.label);
+                            }
                         }
                     })
                     .show();
@@ -2778,6 +2745,9 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             }
         }
         videoTextureView.setLayoutParams(new FrameLayout.LayoutParams(outW, outH, Gravity.CENTER));
+        if (mediaPlayer != null) {
+            mediaPlayer.setSurfaceContainerSize(outW, outH);
+        }
     }
 
     private void togglePlayPause() {
@@ -2806,7 +2776,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private void updatePlayPauseLabels() {
         boolean playing = false;
         try {
-            MediaPlayer mp = activePlayer();
+            UniversalPlayer mp = activePlayer();
             playing = activePrepared() && mp != null && mp.isPlaying();
         } catch (Exception ignored) {}
         playPauseCenterBtn.setText(playing ? "❚❚" : "▶");
@@ -2905,7 +2875,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     }
 
     private void seekBy(int deltaMs) {
-        MediaPlayer mp = activePlayer();
+        UniversalPlayer mp = activePlayer();
         if (!activePrepared() || mp == null) return;
         int dur = Math.max(0, mp.getDuration());
         int target = Math.max(0, Math.min(dur, mp.getCurrentPosition() + deltaMs));
@@ -2968,15 +2938,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             MusicPlaybackService.getInstance().setPlaybackPitch(pch);
             return;
         }
-        if (Build.VERSION.SDK_INT >= 23 && isPrepared && mediaPlayer != null) {
-            try {
-                boolean wasPlaying = mediaPlayer.isPlaying();
-                PlaybackParams params = mediaPlayer.getPlaybackParams();
-                params.setSpeed(Math.max(0.25f, Math.min(3.0f, spd)));
-                params.setPitch(Math.max(0.5f, Math.min(2.0f, pch)));
-                mediaPlayer.setPlaybackParams(params);
-                if (!wasPlaying) mediaPlayer.pause();
-            } catch (Throwable ignored) {}
+        if (isPrepared && mediaPlayer != null) {
+            mediaPlayer.setSpeedAndPitch(spd, pch);
         }
     }
 
@@ -3276,7 +3239,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
 
     private void showAtmosOverlay() {
         overlayContainer.removeAllViews();
-        MediaPlayer mp = activePlayer();
+        UniversalPlayer mp = activePlayer();
         int sessionId = (mp != null && activePrepared()) ? mp.getAudioSessionId() : 0;
         ScrollView panel = DolbyDialogHelper.buildPanelView(
                 this, activeAtmosEngine(), sessionId,
@@ -3516,7 +3479,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     }
 
     private void updateProgress() {
-        MediaPlayer mp = activePlayer();
+        UniversalPlayer mp = activePlayer();
         if (activePrepared() && mp != null && !isSeeking) {
             try {
                 int pos = mp.getCurrentPosition();
@@ -3589,7 +3552,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         if (mediaPlayer == null && !isCurrentAudio()) {
             playAtIndex(currentIndex);
         } else if (!isCurrentAudio() && mediaPlayer != null) {
-            try { mediaPlayer.setSurface(videoSurface); } catch (Throwable ignored) {}
+            mediaPlayer.setSurfaceContainerSize(width, height);
+            mediaPlayer.setSurface(videoSurface);
         }
     }
 
@@ -3617,9 +3581,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private void releasePlayer() {
         abandonAudioFocus();
         if (mediaPlayer != null) {
-            try { if (mediaPlayer.isPlaying()) mediaPlayer.stop(); } catch (Exception ignored) {}
-            try { mediaPlayer.setSurface(null); } catch (Exception ignored) {}
-            try { mediaPlayer.release(); } catch (Exception ignored) {}
+            mediaPlayer.release();
             mediaPlayer = null;
         }
         atmosEngine.releaseEffects();
@@ -3645,7 +3607,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         boolean inPip = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode();
         boolean keepPlaying = !settings.isZeroBackgroundBattery()
                 && isCurrentAudio() && settings.isBackgroundAudio();
-        MediaPlayer mp = activePlayer();
+        UniversalPlayer mp = activePlayer();
         if (!inPip && !keepPlaying && activePrepared() && mp != null) {
             try {
                 if (mp.isPlaying()) mp.pause();

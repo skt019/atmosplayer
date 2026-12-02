@@ -20,8 +20,6 @@ import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.MediaMetadataRetriever;
-import android.media.MediaPlayer;
-import android.media.PlaybackParams;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.net.Uri;
@@ -29,7 +27,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
-import android.os.PowerManager;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
@@ -177,7 +174,7 @@ public class MusicPlaybackService extends Service {
     private DolbyAudioEngine atmosEngine;
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
-    private MediaPlayer mediaPlayer;
+    private UniversalPlayer mediaPlayer;
     private boolean isPrepared = false;
     private float speed = 1.0f;
     private float pitch = 1.0f;
@@ -504,7 +501,7 @@ public class MusicPlaybackService extends Service {
     public boolean isStopAfterTrack() { return stopAfterTrack; }
     public int getSleepMinutes() { return sleepMinutes; }
     public boolean isPrepared() { return isPrepared; }
-    public MediaPlayer getMediaPlayer() { return mediaPlayer; }
+    public UniversalPlayer getMediaPlayer() { return mediaPlayer; }
     public DolbyAudioEngine getAtmosEngine() { return atmosEngine; }
 
     public int getAudioSessionId() {
@@ -635,91 +632,86 @@ public class MusicPlaybackService extends Service {
         isPrepared = false;
 
         final String uriStr = queueUris.get(currentIndex);
-        final Uri uri = Uri.parse(uriStr);
-        mediaPlayer = new MediaPlayer();
-        try {
-            mediaPlayer.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
-            mediaPlayer.setAudioAttributes(DolbyAudioEngine.buildMediaAudioAttributes(true));
-            DolbyAudioEngine.setMediaDataSource(this, mediaPlayer, uriStr);
-            mediaPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
-                @Override
-                public void onPrepared(MediaPlayer mp) {
-                    isPrepared = true;
-                    int dur = Math.max(0, mp.getDuration());
-                    int saved = settings.getSavedPosition(uriStr);
-                    if (saved > 2000 && saved < dur - 3000) {
-                        mp.seekTo(saved);
-                    }
-                    atmosEngine.attachToSession(mp.getAudioSessionId());
-                    atmosEngine.applySpeakerBalance(mp);
-                    applySpeed();
-                    requestAudioFocus();
-                    mp.start();
-                    // Re-verify Dolby effects shortly after Bluetooth A2DP/BLE stream starts
-                    handler.removeCallbacks(routeReattachRunnable);
-                    handler.postDelayed(new Runnable() {
-                        @Override public void run() {
-                            if (isPrepared && mediaPlayer != null && atmosEngine != null) {
-                                if (atmosEngine.getActiveOutputRoute().isBluetooth) {
-                                    atmosEngine.reattachSession();
-                                } else {
-                                    atmosEngine.applyCurrentSettings();
-                                }
-                                atmosEngine.applySpeakerBalance(mediaPlayer);
-                            }
-                        }
-                    }, 240);
-                    if (isBgAllowed(settings)) {
-                        promoteToForeground();
-                    }
-                    updateNotificationAndSession();
-                    notifyMiniBar();
-                    if (uiListener != null) {
-                        uiListener.onPrepared(dur);
-                        uiListener.onPlayStateChanged(true);
-                    }
+        mediaPlayer = new UniversalPlayer(this, true);
+        mediaPlayer.setWakeLockEnabled(true);
+        mediaPlayer.setCallbacks(new UniversalPlayer.Callbacks() {
+            @Override
+            public void onPrepared(UniversalPlayer p) {
+                if (mediaPlayer != p) return;
+                isPrepared = true;
+                int dur = Math.max(0, p.getDuration());
+                int saved = settings.getSavedPosition(uriStr);
+                if (saved > 2000 && saved < dur - 3000) {
+                    p.seekTo(saved);
                 }
-            });
-            mediaPlayer.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
-                @Override
-                public void onCompletion(MediaPlayer mp) {
-                    settings.savePosition(uriStr, mp.getDuration(), mp.getDuration());
-                    String rep = settings.getRepeatMode();
-                    if (stopAfterTrack) {
-                        stopAfterTrack = false;
-                        updateNotificationAndSession();
-                        notifyPlayState(false);
-                        if (uiListener != null) uiListener.onSleepTimerExpired();
-                    } else if (SettingsStore.REPEAT_ONE.equals(rep)) {
-                        playAtIndex(currentIndex);
-                    } else if (settings.isAutoPlayNext()) {
-                        if (SettingsStore.REPEAT_ALL.equals(rep)
-                                || currentIndex < queueUris.size() - 1
-                                || settings.isShuffle()) {
-                            playNext(false);
-                        } else {
-                            updateNotificationAndSession();
-                            notifyPlayState(false);
+                int sid = p.getAudioSessionId();
+                if (sid > 0) atmosEngine.attachToSession(sid);
+                atmosEngine.applySpeakerBalance(p);
+                applySpeed();
+                requestAudioFocus();
+                p.start();
+                handler.removeCallbacks(routeReattachRunnable);
+                handler.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (isPrepared && mediaPlayer != null && atmosEngine != null) {
+                            if (atmosEngine.getActiveOutputRoute().isBluetooth) {
+                                atmosEngine.reattachSession();
+                            } else {
+                                atmosEngine.applyCurrentSettings();
+                            }
+                            atmosEngine.applySpeakerBalance(mediaPlayer);
                         }
+                    }
+                }, 240);
+                if (isBgAllowed(settings)) {
+                    promoteToForeground();
+                }
+                updateNotificationAndSession();
+                notifyMiniBar();
+                if (uiListener != null) {
+                    uiListener.onPrepared(dur);
+                    uiListener.onPlayStateChanged(true);
+                }
+            }
+
+            @Override
+            public void onVideoSizeChanged(UniversalPlayer p, int width, int height) {}
+
+            @Override
+            public void onCompletion(UniversalPlayer p) {
+                if (mediaPlayer != p) return;
+                settings.savePosition(uriStr, p.getDuration(), p.getDuration());
+                String rep = settings.getRepeatMode();
+                if (stopAfterTrack) {
+                    stopAfterTrack = false;
+                    updateNotificationAndSession();
+                    notifyPlayState(false);
+                    if (uiListener != null) uiListener.onSleepTimerExpired();
+                } else if (SettingsStore.REPEAT_ONE.equals(rep)) {
+                    playAtIndex(currentIndex);
+                } else if (settings.isAutoPlayNext()) {
+                    if (SettingsStore.REPEAT_ALL.equals(rep)
+                            || currentIndex < queueUris.size() - 1
+                            || settings.isShuffle()) {
+                        playNext(false);
                     } else {
                         updateNotificationAndSession();
                         notifyPlayState(false);
                     }
+                } else {
+                    updateNotificationAndSession();
+                    notifyPlayState(false);
                 }
-            });
-            mediaPlayer.setOnErrorListener(new MediaPlayer.OnErrorListener() {
-                @Override
-                public boolean onError(MediaPlayer mp, int what, int extra) {
-                    if (uiListener != null) uiListener.onError("Cannot play this audio format");
-                    return true;
-                }
-            });
-            mediaPlayer.prepareAsync();
-            updateNotificationAndSession();
-            notifyMiniBar();
-        } catch (Exception e) {
-            if (uiListener != null) uiListener.onError("Error opening file: " + e.getMessage());
-        }
+            }
+
+            @Override
+            public void onError(UniversalPlayer p, String message) {
+                if (uiListener != null) uiListener.onError(message);
+            }
+        });
+        mediaPlayer.openAndPrepareAsync(uriStr);
+        updateNotificationAndSession();
+        notifyMiniBar();
     }
 
     private int findNextAudioIndex(int fromIndex) {
@@ -813,15 +805,8 @@ public class MusicPlaybackService extends Service {
     }
 
     private void applySpeed() {
-        if (Build.VERSION.SDK_INT >= 23 && isPrepared && mediaPlayer != null) {
-            try {
-                boolean wasPlaying = mediaPlayer.isPlaying();
-                PlaybackParams params = mediaPlayer.getPlaybackParams();
-                params.setSpeed(speed);
-                params.setPitch(pitch);
-                mediaPlayer.setPlaybackParams(params);
-                if (!wasPlaying) mediaPlayer.pause();
-            } catch (Throwable ignored) {}
+        if (isPrepared && mediaPlayer != null) {
+            mediaPlayer.setSpeedAndPitch(speed, pitch);
         }
     }
 
@@ -856,8 +841,7 @@ public class MusicPlaybackService extends Service {
     private void releaseMedia() {
         abandonAudioFocus();
         if (mediaPlayer != null) {
-            try { if (mediaPlayer.isPlaying()) mediaPlayer.stop(); } catch (Exception ignored) {}
-            try { mediaPlayer.release(); } catch (Exception ignored) {}
+            mediaPlayer.release();
             mediaPlayer = null;
         }
         isPrepared = false;

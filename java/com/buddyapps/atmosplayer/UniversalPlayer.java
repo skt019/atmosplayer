@@ -1,0 +1,904 @@
+package com.buddyapps.atmosplayer;
+
+import android.content.Context;
+import android.content.res.AssetFileDescriptor;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaPlayer;
+import android.media.PlaybackParams;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
+import android.view.Surface;
+import org.videolan.libvlc.LibVLC;
+import org.videolan.libvlc.Media;
+import org.videolan.libvlc.interfaces.IMedia;
+import org.videolan.libvlc.interfaces.IVLCVout;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Dual-engine Universal Media Player:
+ *  - Uses hardware Android MediaPlayer for standard Android-supported streams (direct AudioSession DSP + Pitch).
+ *  - Automatically uses or seamlessly falls back to bundled LibVLC (FFmpeg) for MKV, AVI, FLV, WMV,
+ *    MOV, TS, M2TS, VOB, MPG, RMVB, DivX, AC3, E-AC3, DTS, TrueHD, ALAC, APE, WMA, WV, DSF, AIFF, etc.
+ */
+public class UniversalPlayer {
+
+    public interface Callbacks {
+        void onPrepared(UniversalPlayer p);
+        void onVideoSizeChanged(UniversalPlayer p, int width, int height);
+        void onCompletion(UniversalPlayer p);
+        void onError(UniversalPlayer p, String message);
+    }
+
+    public static final class TrackOption {
+        public final int id;
+        public final String label;
+        public final String language;
+        public final boolean selected;
+
+        public TrackOption(int id, String label, String language, boolean selected) {
+            this.id = id;
+            this.label = label;
+            this.language = language;
+            this.selected = selected;
+        }
+    }
+
+    private static final Set<String> FORCE_VLC_EXTS = new HashSet<>(Arrays.asList(
+            ".avi", ".flv", ".f4v", ".wmv", ".asf", ".vob", ".mpg", ".mpeg",
+            ".mpe", ".mpv", ".m2v", ".m2ts", ".mts", ".m2t", ".rmvb", ".rm",
+            ".divx", ".xvid", ".ogv", ".mxf", ".dat", ".264", ".265", ".hevc",
+            ".ivf", ".wtv", ".vro", ".wma", ".ac3", ".eac3", ".dts", ".truehd",
+            ".thd", ".mlp", ".ape", ".wv", ".wvc", ".alac", ".aiff", ".aif",
+            ".aifc", ".dsf", ".dff", ".mpc", ".spx", ".mka", ".mp2", ".mp1",
+            ".caf", ".ra"
+    ));
+
+    private static final Set<String> PROBE_VLC_EXTS = new HashSet<>(Arrays.asList(
+            ".mkv", ".mov", ".ts", ".mp4", ".m4v", ".webm"
+    ));
+
+    private static volatile LibVLC sharedLibVlc;
+    private static volatile boolean vlcInitTried = false;
+
+    public static synchronized boolean isVlcAvailable(Context ctx) {
+        return getSharedLibVlc(ctx) != null;
+    }
+
+    private static synchronized LibVLC getSharedLibVlc(Context ctx) {
+        if (sharedLibVlc != null) return sharedLibVlc;
+        if (vlcInitTried) return null;
+        vlcInitTried = true;
+        try {
+            ArrayList<String> opts = new ArrayList<>();
+            opts.add("--aout=android_audiotrack");
+            opts.add("--audio-time-stretch");
+            opts.add("--no-stats");
+            opts.add("--file-caching=600");
+            opts.add("--network-caching=1500");
+            sharedLibVlc = new LibVLC(ctx.getApplicationContext(), opts);
+        } catch (Throwable ignored) {
+            sharedLibVlc = null;
+        }
+        return sharedLibVlc;
+    }
+
+    private final Context appCtx;
+    private final boolean audioOnly;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private Callbacks callbacks;
+
+    private MediaPlayer sysMp;
+    private org.videolan.libvlc.MediaPlayer vlcMp;
+    private ParcelFileDescriptor vlcPfd;
+    private AssetFileDescriptor vlcAfd;
+
+    private Surface boundSurface;
+    private int surfaceW = 0;
+    private int surfaceH = 0;
+
+    private String currentUriStr = "";
+    private boolean usingVlc = false;
+    private boolean fallbackTried = false;
+    private boolean prepared = false;
+    private boolean released = false;
+    private boolean keepWakeLock = false;
+    private PowerManager.WakeLock wakeLock;
+
+    private int cachedVideoW = 0;
+    private int cachedVideoH = 0;
+    private int cachedDuration = 0;
+    private float currentSpeed = 1.0f;
+    private float currentPitch = 1.0f;
+
+    public UniversalPlayer(Context ctx, boolean audioOnly) {
+        this.appCtx = ctx.getApplicationContext();
+        this.audioOnly = audioOnly;
+    }
+
+    public void setCallbacks(Callbacks cb) {
+        this.callbacks = cb;
+    }
+
+    public void setWakeLockEnabled(boolean enabled) {
+        this.keepWakeLock = enabled;
+        if (!enabled) releaseWakeLock();
+    }
+
+    public boolean isUsingVlc() {
+        return usingVlc;
+    }
+
+    public String getEngineLabel() {
+        return usingVlc ? "Universal LibVLC / FFmpeg" : "Android HW MediaPlayer";
+    }
+
+    public boolean isPrepared() {
+        return prepared && !released;
+    }
+
+    public int getAudioSessionId() {
+        if (!usingVlc && prepared && sysMp != null) {
+            try { return sysMp.getAudioSessionId(); } catch (Throwable ignored) {}
+        }
+        return 0;
+    }
+
+    public void setSurface(Surface surface) {
+        this.boundSurface = surface;
+        if (released || audioOnly) return;
+        if (!usingVlc && sysMp != null) {
+            try { sysMp.setSurface(surface); } catch (Throwable ignored) {}
+        } else if (usingVlc && vlcMp != null) {
+            try {
+                IVLCVout vout = vlcMp.getVLCVout();
+                if (surface == null) {
+                    if (vout.areViewsAttached()) vout.detachViews();
+                } else {
+                    if (vout.areViewsAttached()) vout.detachViews();
+                    vout.setVideoSurface(surface, null);
+                    if (surfaceW > 0 && surfaceH > 0) vout.setWindowSize(surfaceW, surfaceH);
+                    vout.attachViews(vlcLayoutListener);
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    public void setSurfaceContainerSize(int w, int h) {
+        this.surfaceW = Math.max(0, w);
+        this.surfaceH = Math.max(0, h);
+        if (usingVlc && vlcMp != null && surfaceW > 0 && surfaceH > 0) {
+            try {
+                IVLCVout vout = vlcMp.getVLCVout();
+                if (vout.areViewsAttached()) {
+                    vout.setWindowSize(surfaceW, surfaceH);
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    public void openAndPrepareAsync(String uriStr) {
+        released = false;
+        prepared = false;
+        fallbackTried = false;
+        currentUriStr = uriStr != null ? uriStr : "";
+        cachedVideoW = 0;
+        cachedVideoH = 0;
+        cachedDuration = 0;
+
+        boolean useVlc = isVlcAvailable(appCtx) && shouldStartWithVlc(currentUriStr);
+        if (useVlc) {
+            startVlc(currentUriStr);
+        } else {
+            startSystem(currentUriStr);
+        }
+    }
+
+    private boolean shouldStartWithVlc(String uriStr) {
+        if (uriStr == null || uriStr.isEmpty()) return false;
+        if (uriStr.startsWith("http://") || uriStr.startsWith("https://")
+                || uriStr.startsWith("rtsp://") || uriStr.startsWith("rtmp://")
+                || uriStr.startsWith("udp://")) {
+            return true;
+        }
+        String ext = MediaRepository.getExtensionLower(uriStr);
+        if (ext.isEmpty()) {
+            String probed = queryDisplayNameExt(uriStr);
+            if (!probed.isEmpty()) ext = probed;
+        }
+        if (FORCE_VLC_EXTS.contains(ext)) return true;
+        if (PROBE_VLC_EXTS.contains(ext)) {
+            return hasUnsupportedTrackInMediaExtractor(uriStr);
+        }
+        return false;
+    }
+
+    private String queryDisplayNameExt(String uriStr) {
+        if (!uriStr.startsWith("content://")) return "";
+        android.database.Cursor c = null;
+        try {
+            c = appCtx.getContentResolver().query(
+                    Uri.parse(uriStr),
+                    new String[]{android.provider.OpenableColumns.DISPLAY_NAME},
+                    null, null, null);
+            if (c != null && c.moveToFirst()) {
+                return MediaRepository.getExtensionLower(c.getString(0));
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (c != null) c.close();
+        }
+        return "";
+    }
+
+    private boolean hasUnsupportedTrackInMediaExtractor(String uriStr) {
+        if (uriStr.startsWith(DolbyAudioEngine.ASSET_PREFIX)) return false;
+        MediaExtractor mex = new MediaExtractor();
+        try {
+            mex.setDataSource(appCtx, Uri.parse(uriStr), null);
+            int count = mex.getTrackCount();
+            if (count == 0) return true;
+            for (int i = 0; i < count; i++) {
+                MediaFormat fmt = mex.getTrackFormat(i);
+                String mime = fmt.getString(MediaFormat.KEY_MIME);
+                if (mime == null) continue;
+                String m = mime.toLowerCase(Locale.US);
+                if (m.contains("ac3") || m.contains("eac3") || m.contains("dts")
+                        || m.contains("truehd") || m.contains("mlp") || m.contains("alac")
+                        || m.contains("wma") || m.contains("ape") || m.contains("mpeg2")
+                        || m.contains("mp4v") || m.contains("divx") || m.contains("xvid")
+                        || m.contains("wmv") || m.contains("vc1")) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Throwable t) {
+            return true;
+        } finally {
+            try { mex.release(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private boolean containerHasAudioTrack(String uriStr) {
+        if (uriStr.startsWith(DolbyAudioEngine.ASSET_PREFIX)) return true;
+        MediaExtractor mex = new MediaExtractor();
+        try {
+            mex.setDataSource(appCtx, Uri.parse(uriStr), null);
+            for (int i = 0; i < mex.getTrackCount(); i++) {
+                String mime = mex.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("audio/")) return true;
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            try { mex.release(); } catch (Throwable ignored) {}
+        }
+        return false;
+    }
+
+    private void startSystem(final String uriStr) {
+        releaseInternalPlayers();
+        usingVlc = false;
+        prepared = false;
+        sysMp = new MediaPlayer();
+        try {
+            if (keepWakeLock) {
+                sysMp.setWakeMode(appCtx, PowerManager.PARTIAL_WAKE_LOCK);
+            }
+            sysMp.setAudioAttributes(DolbyAudioEngine.buildMediaAudioAttributes(audioOnly));
+            if (!audioOnly && boundSurface != null) {
+                sysMp.setSurface(boundSurface);
+            }
+            DolbyAudioEngine.setMediaDataSource(appCtx, sysMp, uriStr);
+            sysMp.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+                @Override
+                public void onPrepared(MediaPlayer mp) {
+                    if (released || sysMp != mp) return;
+                    // Detect silent AC3/DTS track or blank video codec on Android MediaPlayer & seamlessly switch to LibVLC
+                    if (!fallbackTried && isVlcAvailable(appCtx)) {
+                        try {
+                            if (!audioOnly && mp.getVideoWidth() <= 0 && !MediaRepository.isKnownAudioExtension(uriStr)) {
+                                fallbackToVlc();
+                                return;
+                            }
+                            MediaPlayer.TrackInfo[] infos = mp.getTrackInfo();
+                            int sysAudioCount = 0;
+                            if (infos != null) {
+                                for (MediaPlayer.TrackInfo ti : infos) {
+                                    if (ti.getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) {
+                                        sysAudioCount++;
+                                    }
+                                }
+                            }
+                            if (sysAudioCount == 0 && !audioOnly && containerHasAudioTrack(uriStr)) {
+                                fallbackToVlc();
+                                return;
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                    prepared = true;
+                    cachedDuration = Math.max(0, mp.getDuration());
+                    if (!audioOnly) {
+                        cachedVideoW = Math.max(0, mp.getVideoWidth());
+                        cachedVideoH = Math.max(0, mp.getVideoHeight());
+                    }
+                    if (callbacks != null) callbacks.onPrepared(UniversalPlayer.this);
+                }
+            });
+            sysMp.setOnVideoSizeChangedListener(new MediaPlayer.OnVideoSizeChangedListener() {
+                @Override
+                public void onVideoSizeChanged(MediaPlayer mp, int width, int height) {
+                    if (released || sysMp != mp || audioOnly) return;
+                    if (width > 0 && height > 0) {
+                        cachedVideoW = width;
+                        cachedVideoH = height;
+                        if (callbacks != null) callbacks.onVideoSizeChanged(UniversalPlayer.this, width, height);
+                    }
+                }
+            });
+            sysMp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override
+                public void onCompletion(MediaPlayer mp) {
+                    if (released || sysMp != mp) return;
+                    if (callbacks != null) callbacks.onCompletion(UniversalPlayer.this);
+                }
+            });
+            sysMp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                @Override
+                public boolean onError(MediaPlayer mp, int what, int extra) {
+                    if (released || sysMp != mp) return true;
+                    if (!fallbackTried && isVlcAvailable(appCtx)) {
+                        fallbackToVlc();
+                        return true;
+                    }
+                    if (callbacks != null) callbacks.onError(UniversalPlayer.this, "Cannot play this media format");
+                    return true;
+                }
+            });
+            sysMp.prepareAsync();
+        } catch (Throwable e) {
+            if (!fallbackTried && isVlcAvailable(appCtx)) {
+                fallbackToVlc();
+            } else if (callbacks != null) {
+                callbacks.onError(this, "Error opening file: " + e.getMessage());
+            }
+        }
+    }
+
+    private void fallbackToVlc() {
+        fallbackTried = true;
+        startVlc(currentUriStr);
+    }
+
+    private void startVlc(final String uriStr) {
+        releaseInternalPlayers();
+        LibVLC vlc = getSharedLibVlc(appCtx);
+        if (vlc == null) {
+            if (callbacks != null) callbacks.onError(this, "Universal decoder unavailable on this CPU");
+            return;
+        }
+        usingVlc = true;
+        prepared = false;
+
+        try {
+            vlcMp = new org.videolan.libvlc.MediaPlayer(vlc);
+            try { vlcMp.setAudioOutput("android_audiotrack"); } catch (Throwable ignored) {}
+            if (!audioOnly && boundSurface != null) {
+                IVLCVout vout = vlcMp.getVLCVout();
+                vout.setVideoSurface(boundSurface, null);
+                if (surfaceW > 0 && surfaceH > 0) vout.setWindowSize(surfaceW, surfaceH);
+                vout.attachViews(vlcLayoutListener);
+            }
+
+            Media media = buildVlcMedia(vlc, uriStr);
+            if (media == null) {
+                if (callbacks != null) callbacks.onError(this, "Cannot open media source");
+                return;
+            }
+            if (audioOnly) {
+                media.setHWDecoderEnabled(false, false);
+                media.addOption(":no-video");
+            } else {
+                media.setHWDecoderEnabled(true, false);
+            }
+            vlcMp.setMedia(media);
+            media.release();
+
+            vlcMp.setEventListener(new org.videolan.libvlc.MediaPlayer.EventListener() {
+                @Override
+                public void onEvent(org.videolan.libvlc.MediaPlayer.Event event) {
+                    if (released || vlcMp == null) return;
+                    if (event.type == org.videolan.libvlc.MediaPlayer.Event.Playing) {
+                        if (!prepared) {
+                            mainHandler.post(new Runnable() {
+                                @Override public void run() {
+                                    if (released || vlcMp == null || prepared) return;
+                                    prepared = true;
+                                    cachedDuration = (int) Math.max(0L, vlcMp.getLength());
+                                    if (!audioOnly && cachedVideoW <= 0) {
+                                        try {
+                                            IMedia.VideoTrack vt = vlcMp.getCurrentVideoTrack();
+                                            if (vt != null && vt.width > 0 && vt.height > 0) {
+                                                cachedVideoW = vt.width;
+                                                cachedVideoH = vt.height;
+                                            }
+                                        } catch (Throwable ignored) {}
+                                    }
+                                    if (keepWakeLock) acquireWakeLock();
+                                    if (callbacks != null) callbacks.onPrepared(UniversalPlayer.this);
+                                }
+                            });
+                        }
+                    } else if (event.type == org.videolan.libvlc.MediaPlayer.Event.LengthChanged) {
+                        final int len = (int) Math.max(0L, event.getLengthChanged());
+                        if (len > 0) cachedDuration = len;
+                    } else if (event.type == org.videolan.libvlc.MediaPlayer.Event.EndReached) {
+                        mainHandler.post(new Runnable() {
+                            @Override public void run() {
+                                if (released || vlcMp == null) return;
+                                releaseWakeLock();
+                                if (callbacks != null) callbacks.onCompletion(UniversalPlayer.this);
+                            }
+                        });
+                    } else if (event.type == org.videolan.libvlc.MediaPlayer.Event.EncounteredError) {
+                        mainHandler.post(new Runnable() {
+                            @Override public void run() {
+                                if (released) return;
+                                releaseWakeLock();
+                                if (callbacks != null) {
+                                    callbacks.onError(UniversalPlayer.this, "Cannot play this media format");
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+
+            if (keepWakeLock) acquireWakeLock();
+            vlcMp.play();
+        } catch (Throwable t) {
+            releaseWakeLock();
+            if (callbacks != null) {
+                callbacks.onError(this, "Error opening file: " + t.getMessage());
+            }
+        }
+    }
+
+    private Media buildVlcMedia(LibVLC vlc, String uriStr) {
+        try {
+            if (uriStr.startsWith(DolbyAudioEngine.ASSET_PREFIX)) {
+                String assetPath = uriStr.substring(DolbyAudioEngine.ASSET_PREFIX.length());
+                vlcAfd = appCtx.getAssets().openFd(assetPath);
+                return new Media(vlc, vlcAfd);
+            }
+            if (uriStr.startsWith("/")) {
+                return new Media(vlc, uriStr);
+            }
+            if (uriStr.startsWith("file://")) {
+                String p = Uri.parse(uriStr).getPath();
+                if (p != null) return new Media(vlc, p);
+            }
+            if (uriStr.startsWith("content://")) {
+                try {
+                    vlcPfd = appCtx.getContentResolver().openFileDescriptor(Uri.parse(uriStr), "r");
+                    if (vlcPfd != null) {
+                        return new Media(vlc, vlcPfd.getFileDescriptor());
+                    }
+                } catch (Throwable ignored) {}
+            }
+            return new Media(vlc, Uri.parse(uriStr));
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private final IVLCVout.OnNewVideoLayoutListener vlcLayoutListener = new IVLCVout.OnNewVideoLayoutListener() {
+        @Override
+        public void onNewVideoLayout(IVLCVout vlcVout, int width, int height,
+                                       int visibleWidth, int visibleHeight, int sarNum, int sarDen) {
+            int vw = visibleWidth > 0 ? visibleWidth : width;
+            int vh = visibleHeight > 0 ? visibleHeight : height;
+            if (sarDen > 0 && sarNum > 0 && sarNum != sarDen) {
+                vw = Math.round(vw * (sarNum / (float) sarDen));
+            }
+            if (vw > 0 && vh > 0) {
+                cachedVideoW = vw;
+                cachedVideoH = vh;
+                mainHandler.post(new Runnable() {
+                    @Override public void run() {
+                        if (!released && callbacks != null && !audioOnly) {
+                            callbacks.onVideoSizeChanged(UniversalPlayer.this, cachedVideoW, cachedVideoH);
+                        }
+                    }
+                });
+            }
+        }
+    };
+
+    public void start() {
+        if (released || !prepared) return;
+        try {
+            if (usingVlc && vlcMp != null) {
+                if (!vlcMp.isPlaying()) {
+                    if (keepWakeLock) acquireWakeLock();
+                    vlcMp.play();
+                }
+            } else if (sysMp != null && !sysMp.isPlaying()) {
+                sysMp.start();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public void pause() {
+        if (released || !prepared) return;
+        try {
+            if (usingVlc && vlcMp != null) {
+                if (vlcMp.isPlaying()) {
+                    vlcMp.pause();
+                }
+                releaseWakeLock();
+            } else if (sysMp != null && sysMp.isPlaying()) {
+                sysMp.pause();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public void stop() {
+        try {
+            if (usingVlc && vlcMp != null) {
+                vlcMp.stop();
+                releaseWakeLock();
+            } else if (sysMp != null && sysMp.isPlaying()) {
+                sysMp.stop();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public boolean isPlaying() {
+        if (released || !prepared) return false;
+        try {
+            if (usingVlc && vlcMp != null) return vlcMp.isPlaying();
+            if (sysMp != null) return sysMp.isPlaying();
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    public int getCurrentPosition() {
+        if (released || !prepared) return 0;
+        try {
+            if (usingVlc && vlcMp != null) {
+                long t = vlcMp.getTime();
+                return t > 0 ? (int) t : 0;
+            }
+            if (sysMp != null) return Math.max(0, sysMp.getCurrentPosition());
+        } catch (Throwable ignored) {}
+        return 0;
+    }
+
+    public int getDuration() {
+        if (released || !prepared) return 0;
+        try {
+            if (usingVlc && vlcMp != null) {
+                long len = vlcMp.getLength();
+                if (len > 0) cachedDuration = (int) len;
+                return Math.max(0, cachedDuration);
+            }
+            if (sysMp != null) {
+                int d = Math.max(0, sysMp.getDuration());
+                if (d > 0) cachedDuration = d;
+                return d;
+            }
+        } catch (Throwable ignored) {}
+        return Math.max(0, cachedDuration);
+    }
+
+    public int getVideoWidth() {
+        if (!usingVlc && sysMp != null) {
+            try {
+                int w = sysMp.getVideoWidth();
+                if (w > 0) return w;
+            } catch (Throwable ignored) {}
+        }
+        return cachedVideoW;
+    }
+
+    public int getVideoHeight() {
+        if (!usingVlc && sysMp != null) {
+            try {
+                int h = sysMp.getVideoHeight();
+                if (h > 0) return h;
+            } catch (Throwable ignored) {}
+        }
+        return cachedVideoH;
+    }
+
+    public void seekTo(int ms) {
+        if (released || !prepared) return;
+        try {
+            int dur = getDuration();
+            int clamped = dur > 0 ? Math.max(0, Math.min(dur, ms)) : Math.max(0, ms);
+            if (usingVlc && vlcMp != null) {
+                vlcMp.setTime(clamped, true);
+            } else if (sysMp != null) {
+                sysMp.seekTo(clamped);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public void setVolume(float left, float right) {
+        if (released) return;
+        try {
+            if (usingVlc && vlcMp != null) {
+                int pct = Math.max(0, Math.min(100, Math.round(Math.max(left, right) * 100f)));
+                vlcMp.setVolume(pct);
+            } else if (sysMp != null) {
+                sysMp.setVolume(left, right);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public void setSpeedAndPitch(float speed, float pitch) {
+        this.currentSpeed = Math.max(0.25f, Math.min(3.0f, speed));
+        this.currentPitch = Math.max(0.5f, Math.min(2.0f, pitch));
+        if (released || !prepared) return;
+        try {
+            if (usingVlc && vlcMp != null) {
+                vlcMp.setRate(this.currentSpeed);
+            } else if (Build.VERSION.SDK_INT >= 23 && sysMp != null) {
+                boolean wasPlaying = sysMp.isPlaying();
+                PlaybackParams params = sysMp.getPlaybackParams();
+                params.setSpeed(this.currentSpeed);
+                params.setPitch(this.currentPitch);
+                sysMp.setPlaybackParams(params);
+                if (!wasPlaying) sysMp.pause();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /** Sync Dolby Atmos EQ / Bass / Clarity / Dialogue / Night profile into LibVLC's 10-band Equalizer. */
+    public void applyDolbyToVlcIfNeeded(DolbyAudioEngine eng) {
+        if (!usingVlc || vlcMp == null || eng == null || released) return;
+        try {
+            if (!eng.isAtmosEnabled()) {
+                vlcMp.setEqualizer(null);
+                return;
+            }
+            org.videolan.libvlc.MediaPlayer.Equalizer eq = org.videolan.libvlc.MediaPlayer.Equalizer.create();
+            if (eq == null) return;
+            DolbyAudioEngine.OutputRouteInfo route = eng.getActiveOutputRoute();
+            boolean isBt = route.isBluetooth;
+            boolean btTune = isBt && eng.isBluetoothAtmosBoostEnabled();
+            float btScale = isBt ? (btTune ? 0.85f : 0.72f) : 1.0f;
+
+            String prof = eng.getProfile();
+            float bassDb = (eng.getBassStrength() / 1000f) * 6.5f * btScale;
+            float midDb = (eng.getDialogueBoost() / 1000f) * 4.5f * btScale;
+            float highDb = (eng.getCrystalClarity() / 1000f) * 5.0f * btScale;
+            boolean night = eng.isNightMode();
+            int volBoost = eng.getVolumeBoostPct();
+            float preampDb = Math.max(-4f, Math.min(8f, (volBoost - 100) * 0.14f + (night ? 3.5f : 0f)));
+            eq.setPreAmp(preampDb);
+
+            int bands = org.videolan.libvlc.MediaPlayer.Equalizer.getBandCount();
+            for (int b = 0; b < bands; b++) {
+                float hz = org.videolan.libvlc.MediaPlayer.Equalizer.getBandFrequency(b);
+                float db;
+                if (DolbyAudioEngine.PROFILE_CUSTOM.equals(prof)) {
+                    int idx = Math.min(4, (b * 5) / Math.max(1, bands));
+                    db = eng.getCustomBandLevel(idx) / 100f;
+                } else if (hz <= 180f) {
+                    db = DolbyAudioEngine.PROFILE_VOICE.equals(prof) ? -3.0f : (3.2f * btScale + bassDb * 0.65f);
+                } else if (hz <= 650f) {
+                    db = DolbyAudioEngine.PROFILE_CINEMA71.equals(prof) ? 2.2f : 1.0f;
+                } else if (hz <= 3500f) {
+                    db = (DolbyAudioEngine.PROFILE_VOICE.equals(prof) ? 4.5f : 2.2f) + midDb * 0.6f;
+                } else {
+                    db = 3.2f * btScale + highDb * 0.65f;
+                }
+                if (night) {
+                    if (hz <= 180f) db -= 3.2f;
+                    else if (hz >= 600f && hz <= 3500f) db += 2.2f;
+                }
+                eq.setAmp(b, Math.max(-12f, Math.min(12f, db)));
+            }
+            vlcMp.setEqualizer(eq);
+        } catch (Throwable ignored) {}
+    }
+
+    public List<TrackOption> getAudioTracks() {
+        List<TrackOption> out = new ArrayList<>();
+        if (released || !prepared) return out;
+        try {
+            if (usingVlc && vlcMp != null) {
+                int sel = vlcMp.getAudioTrack();
+                org.videolan.libvlc.MediaPlayer.TrackDescription[] descs = vlcMp.getAudioTracks();
+                if (descs != null) {
+                    for (org.videolan.libvlc.MediaPlayer.TrackDescription td : descs) {
+                        if (td.id < 0) continue; // Disable pseudo-track
+                        String name = td.name != null && !td.name.isEmpty() ? td.name : ("Track " + (out.size() + 1));
+                        out.add(new TrackOption(td.id, name, "", td.id == sel));
+                    }
+                }
+            } else if (sysMp != null) {
+                MediaPlayer.TrackInfo[] tracks = sysMp.getTrackInfo();
+                int sel = -1;
+                try { sel = sysMp.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO); } catch (Throwable ignored) {}
+                int num = 1;
+                for (int i = 0; i < tracks.length; i++) {
+                    if (tracks[i].getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) {
+                        String lang = tracks[i].getLanguage();
+                        String lbl = (lang == null || lang.isEmpty() || "und".equalsIgnoreCase(lang))
+                                ? "Audio Track " + num : "Track " + num + " • " + lang.toUpperCase(Locale.US);
+                        out.add(new TrackOption(i, lbl, lang != null ? lang : "", i == sel));
+                        num++;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    public boolean selectAudioTrack(int id) {
+        if (released || !prepared) return false;
+        try {
+            if (usingVlc && vlcMp != null) {
+                return vlcMp.setAudioTrack(id);
+            } else if (sysMp != null) {
+                sysMp.selectTrack(id);
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    public List<TrackOption> getSubtitleTracks() {
+        List<TrackOption> out = new ArrayList<>();
+        if (released || !prepared) return out;
+        try {
+            if (usingVlc && vlcMp != null) {
+                int sel = vlcMp.getSpuTrack();
+                org.videolan.libvlc.MediaPlayer.TrackDescription[] descs = vlcMp.getSpuTracks();
+                if (descs != null) {
+                    for (org.videolan.libvlc.MediaPlayer.TrackDescription td : descs) {
+                        if (td.id < 0) continue;
+                        String name = td.name != null && !td.name.isEmpty() ? td.name : ("Subtitle " + (out.size() + 1));
+                        out.add(new TrackOption(td.id, name, "", td.id == sel));
+                    }
+                }
+            } else if (sysMp != null) {
+                MediaPlayer.TrackInfo[] tracks = sysMp.getTrackInfo();
+                int sel = -1;
+                try { sel = sysMp.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT); } catch (Throwable ignored) {}
+                int num = 1;
+                for (int i = 0; i < tracks.length; i++) {
+                    int t = tracks[i].getTrackType();
+                    if (t == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT
+                            || t == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE) {
+                        String lang = tracks[i].getLanguage();
+                        String lbl = (lang == null || lang.isEmpty() || "und".equalsIgnoreCase(lang))
+                                ? "Subtitle " + num : "Subtitle " + num + " • " + lang.toUpperCase(Locale.US);
+                        out.add(new TrackOption(i, lbl, lang != null ? lang : "", i == sel));
+                        num++;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    public boolean selectSubtitleTrack(int id) {
+        if (released || !prepared) return false;
+        try {
+            if (usingVlc && vlcMp != null) {
+                return vlcMp.setSpuTrack(id);
+            } else if (sysMp != null) {
+                if (id < 0) {
+                    for (TrackOption opt : getSubtitleTracks()) {
+                        try { sysMp.deselectTrack(opt.id); } catch (Throwable ignored) {}
+                    }
+                } else {
+                    sysMp.selectTrack(id);
+                }
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    public String getDetailedCodecInfo() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Engine: ").append(getEngineLabel());
+        if (usingVlc && vlcMp != null) {
+            try {
+                IMedia.VideoTrack vt = vlcMp.getCurrentVideoTrack();
+                if (vt != null) {
+                    sb.append("\nVideo: ").append(vt.codec != null ? vt.codec.toUpperCase(Locale.US) : "Video")
+                            .append("  •  ").append(vt.width).append("×").append(vt.height);
+                }
+                org.videolan.libvlc.MediaPlayer.TrackDescription[] aTracks = vlcMp.getAudioTracks();
+                int aSel = vlcMp.getAudioTrack();
+                IMedia media = vlcMp.getMedia();
+                if (media != null) {
+                    int tc = media.getTrackCount();
+                    for (int i = 0; i < tc; i++) {
+                        IMedia.Track t = media.getTrack(i);
+                        if (t instanceof IMedia.AudioTrack && (aSel < 0 || t.id == aSel)) {
+                            IMedia.AudioTrack at = (IMedia.AudioTrack) t;
+                            sb.append("\nAudio: ").append(at.codec != null ? at.codec.toUpperCase(Locale.US) : "Audio")
+                                    .append("  •  ").append(at.rate).append(" Hz")
+                                    .append("  •  ").append(at.channels).append(" ch");
+                            if (at.bitrate > 0) sb.append("  •  ").append(at.bitrate / 1000).append(" kbps");
+                            break;
+                        }
+                    }
+                } else if (aTracks != null && aTracks.length > 0) {
+                    sb.append("\nAudio Tracks: ").append(aTracks.length);
+                }
+            } catch (Throwable ignored) {}
+        }
+        return sb.toString();
+    }
+
+    private void acquireWakeLock() {
+        try {
+            if (wakeLock == null) {
+                PowerManager pm = (PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "iPlay:UniversalAudio");
+                }
+            }
+            if (wakeLock != null && !wakeLock.isHeld()) {
+                wakeLock.acquire(4 * 60 * 60 * 1000L);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void releaseWakeLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        } catch (Throwable ignored) {}
+    }
+
+    private void releaseInternalPlayers() {
+        if (sysMp != null) {
+            try { if (sysMp.isPlaying()) sysMp.stop(); } catch (Throwable ignored) {}
+            try { sysMp.setSurface(null); } catch (Throwable ignored) {}
+            try { sysMp.release(); } catch (Throwable ignored) {}
+            sysMp = null;
+        }
+        if (vlcMp != null) {
+            try { vlcMp.setEventListener(null); } catch (Throwable ignored) {}
+            try { vlcMp.stop(); } catch (Throwable ignored) {}
+            try {
+                IVLCVout vout = vlcMp.getVLCVout();
+                if (vout.areViewsAttached()) vout.detachViews();
+            } catch (Throwable ignored) {}
+            try { vlcMp.release(); } catch (Throwable ignored) {}
+            vlcMp = null;
+        }
+        if (vlcPfd != null) {
+            try { vlcPfd.close(); } catch (Throwable ignored) {}
+            vlcPfd = null;
+        }
+        if (vlcAfd != null) {
+            try { vlcAfd.close(); } catch (Throwable ignored) {}
+            vlcAfd = null;
+        }
+        prepared = false;
+    }
+
+    public void release() {
+        released = true;
+        releaseWakeLock();
+        releaseInternalPlayers();
+    }
+}

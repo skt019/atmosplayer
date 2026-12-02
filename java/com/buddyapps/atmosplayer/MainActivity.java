@@ -155,8 +155,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 29;
-        String verName = "6.0";
+        int curCode = 30;
+        String verName = "7.0";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -202,9 +202,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Pro Video Suite: Hold screen for 2.0x speed, Pinch-to-Zoom (1.0x–3.0x) & Mirror Flip, 📸 HD Frame Snapshot to Gallery, ⏱ Jump/Frame Step, 🔖 Bookmarks, 🔁 A-B Loop & 🎧 Audio-Only mode.",
-                "• Pro Music & Mood Studio: 🎛 Slowed + Reverb, Nightcore & Deep Vocal presets (Speed 0.25x–3.0x + Pitch control), 🎤 .lrc Lyrics & Codec Analyzer, 🌊 3 Visualizer Styles & Pro Queue Manager.",
-                "• 25 Ultra-HD 2K Studio Covers (~50 MB Pro Edition): Tap 🎨 Cover Gallery in Music Player to switch between 25 crafted 2048px artworks, plus Stop After Current Track sleep option & streamlined Music library!"
+                "• Universal All-Format Engine (LibVLC FFmpeg + Android HW): Now plays virtually EVERY video & audio format — MKV, AVI, FLV, WMV, MOV, TS, M2TS, VOB, MPG, RMVB, DivX, 10-bit HEVC, AV1, AC3, E-AC3, DTS, TrueHD, ALAC, WMA, APE, WV, DSF & AIFF!",
+                "• Smart All-Format Library Discovery: Automatically indexes exotic containers across Videos, Music & Folders plus opens any media file directly from WhatsApp, Telegram or File Managers.",
+                "• Clean Standard App Size: Replaced heavy uncompressed asset bloat with sleek HD studio artwork while bundling real universal FFmpeg codecs & full Dolby Atmos 7.1 DSP!"
         };
         for (String line : notes) {
             TextView tv = new TextView(this);

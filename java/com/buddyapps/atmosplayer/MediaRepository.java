@@ -15,12 +15,16 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Loads device videos, music/audio tracks, and folders from MediaStore.
@@ -52,14 +56,52 @@ public class MediaRepository {
         public final Map<String, VideoItem> byUri = new HashMap<>();
     }
 
+    public static final Set<String> VIDEO_EXTS = new HashSet<>(Arrays.asList(
+            ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".flv", ".f4v",
+            ".wmv", ".asf", ".3gp", ".3g2", ".ts", ".m2ts", ".mts", ".m2t",
+            ".vob", ".mpg", ".mpeg", ".mpe", ".mpv", ".m2v", ".ogv", ".rmvb",
+            ".rm", ".divx", ".xvid", ".mxf", ".dat", ".264", ".265", ".hevc",
+            ".ivf", ".wtv", ".vro"
+    ));
+
+    public static final Set<String> AUDIO_EXTS = new HashSet<>(Arrays.asList(
+            ".mp3", ".m4a", ".m4b", ".aac", ".flac", ".alac", ".wav", ".wave",
+            ".ogg", ".oga", ".opus", ".wma", ".ac3", ".eac3", ".dts", ".truehd",
+            ".thd", ".mlp", ".ape", ".wv", ".wvc", ".aiff", ".aif", ".aifc",
+            ".amr", ".awb", ".dsf", ".dff", ".mpc", ".spx", ".mka", ".mp2",
+            ".mp1", ".caf", ".au", ".snd", ".ra", ".mid", ".midi"
+    ));
+
+    public static String getExtensionLower(String nameOrUri) {
+        if (nameOrUri == null) return "";
+        String s = nameOrUri;
+        int q = s.indexOf('?');
+        if (q >= 0) s = s.substring(0, q);
+        int dot = s.lastIndexOf('.');
+        if (dot < 0 || dot >= s.length() - 1) return "";
+        String ext = s.substring(dot).toLowerCase(Locale.US);
+        return ext.length() <= 8 ? ext : "";
+    }
+
+    public static boolean isKnownVideoExtension(String nameOrUri) {
+        return VIDEO_EXTS.contains(getExtensionLower(nameOrUri));
+    }
+
+    public static boolean isKnownAudioExtension(String nameOrUri) {
+        return AUDIO_EXTS.contains(getExtensionLower(nameOrUri));
+    }
+
     public static LibraryData loadLibrary(Context context, boolean showShortClips) {
         LibraryData data = new LibraryData();
-        loadVideos(context, data, showShortClips);
-        loadMusic(context, data, showShortClips);
+        Set<String> seenPaths = new HashSet<>();
+        loadVideos(context, data, showShortClips, seenPaths);
+        loadMusic(context, data, showShortClips, seenPaths);
+        loadAdditionalMediaFormats(context, data, showShortClips, seenPaths);
+        finalizeLibraryLists(data);
         return data;
     }
 
-    private static void loadVideos(Context context, LibraryData data, boolean showShortClips) {
+    private static void loadVideos(Context context, LibraryData data, boolean showShortClips, Set<String> seenPaths) {
         ContentResolver cr = context.getContentResolver();
         List<String> projectionList = new ArrayList<>();
         projectionList.add(MediaStore.Video.Media._ID);
@@ -82,7 +124,6 @@ public class MediaRepository {
         String[] projection = projectionList.toArray(new String[0]);
         String sortOrder = MediaStore.Video.Media.DATE_ADDED + " DESC, "
                 + MediaStore.Video.Media.DATE_MODIFIED + " DESC";
-        Map<String, FolderItem> folderMap = new LinkedHashMap<>();
 
         Cursor cursor = null;
         try {
@@ -150,32 +191,16 @@ public class MediaRepository {
 
                     data.allVideos.add(item);
                     data.byUri.put(item.uriString, item);
-
-                    String folderKey = (item.folderPath != null && !item.folderPath.isEmpty())
-                            ? item.folderPath : item.bucketId;
-                    FolderItem folder = folderMap.get(folderKey);
-                    if (folder == null) {
-                        folder = new FolderItem(folderKey, item.folderName, folderPath);
-                        folderMap.put(folderKey, folder);
-                    }
-                    folder.addVideo(item);
+                    if (path != null && !path.isEmpty()) seenPaths.add(path);
                 }
             }
         } catch (SecurityException ignored) {
         } finally {
             if (cursor != null) cursor.close();
         }
-
-        data.recentVideos.addAll(data.allVideos);
-        sortByRecent(data.recentVideos);
-        for (VideoItem v : data.recentVideos) {
-            if (v.isDownload()) data.recentDownloads.add(v);
-        }
-        data.folders.addAll(folderMap.values());
-        sortFoldersByRecent(data.folders);
     }
 
-    private static void loadMusic(Context context, LibraryData data, boolean showShortClips) {
+    private static void loadMusic(Context context, LibraryData data, boolean showShortClips, Set<String> seenPaths) {
         ContentResolver cr = context.getContentResolver();
         List<String> projectionList = new ArrayList<>();
         projectionList.add(MediaStore.Audio.Media._ID);
@@ -199,7 +224,6 @@ public class MediaRepository {
         String[] projection = projectionList.toArray(new String[0]);
         String sortOrder = MediaStore.Audio.Media.DATE_ADDED + " DESC, "
                 + MediaStore.Audio.Media.DATE_MODIFIED + " DESC";
-        Map<String, FolderItem> folderMap = new LinkedHashMap<>();
 
         Cursor cursor = null;
         try {
@@ -275,28 +299,146 @@ public class MediaRepository {
 
                     data.allMusic.add(item);
                     data.byUri.put(item.uriString, item);
-
-                    String folderKey = (item.folderPath != null && !item.folderPath.isEmpty())
-                            ? item.folderPath : item.bucketId;
-                    FolderItem folder = folderMap.get(folderKey);
-                    if (folder == null) {
-                        folder = new FolderItem(folderKey, item.folderName, folderPath);
-                        folderMap.put(folderKey, folder);
-                    }
-                    folder.addVideo(item);
+                    if (path != null && !path.isEmpty()) seenPaths.add(path);
                 }
             }
         } catch (SecurityException ignored) {
         } finally {
             if (cursor != null) cursor.close();
         }
+    }
 
+    /** Pick up exotic video/audio containers Android skips from Video/Audio tables (.flv, .vob, .rmvb, .wma, .ac3, .dts, .ape, .alac, .dsf, etc.). */
+    private static void loadAdditionalMediaFormats(
+            Context context, LibraryData data, boolean showShortClips, Set<String> seenPaths) {
+        ContentResolver cr = context.getContentResolver();
+        List<String> cols = new ArrayList<>();
+        cols.add(MediaStore.Files.FileColumns._ID);
+        cols.add(MediaStore.Files.FileColumns.DISPLAY_NAME);
+        cols.add(MediaStore.Files.FileColumns.TITLE);
+        cols.add(MediaStore.Files.FileColumns.SIZE);
+        cols.add(MediaStore.Files.FileColumns.DATE_ADDED);
+        cols.add(MediaStore.Files.FileColumns.DATE_MODIFIED);
+        cols.add(MediaStore.Files.FileColumns.MIME_TYPE);
+        cols.add(MediaStore.Files.FileColumns.DATA);
+        if (Build.VERSION.SDK_INT >= 29) {
+            cols.add(MediaStore.Files.FileColumns.RELATIVE_PATH);
+        }
+        Cursor cursor = null;
+        try {
+            Uri filesUri = MediaStore.Files.getContentUri("external");
+            cursor = cr.query(filesUri, cols.toArray(new String[0]),
+                    MediaStore.Files.FileColumns.SIZE + " > 0", null,
+                    MediaStore.Files.FileColumns.DATE_ADDED + " DESC");
+            if (cursor != null) {
+                int idxId = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID);
+                int idxName = cursor.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME);
+                int idxTitle = cursor.getColumnIndex(MediaStore.Files.FileColumns.TITLE);
+                int idxSize = cursor.getColumnIndex(MediaStore.Files.FileColumns.SIZE);
+                int idxAdded = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATE_ADDED);
+                int idxMod = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATE_MODIFIED);
+                int idxMime = cursor.getColumnIndex(MediaStore.Files.FileColumns.MIME_TYPE);
+                int idxData = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATA);
+                int idxRelPath = Build.VERSION.SDK_INT >= 29
+                        ? cursor.getColumnIndex(MediaStore.Files.FileColumns.RELATIVE_PATH) : -1;
+
+                while (cursor.moveToNext()) {
+                    String path = idxData >= 0 ? cursor.getString(idxData) : null;
+                    String displayName = idxName >= 0 ? cursor.getString(idxName) : null;
+                    String probeName = (displayName != null && !displayName.isEmpty())
+                            ? displayName : (path != null ? new File(path).getName() : null);
+                    if (probeName == null || probeName.startsWith(".")) continue;
+                    if (path != null && (path.contains("/.trashed") || path.contains("/Android/data/")
+                            || path.contains("/Notifications/") || path.contains("/Ringtones/") || path.contains("/Alarms/"))) {
+                        continue;
+                    }
+                    if (path != null && seenPaths.contains(path)) continue;
+
+                    boolean isVid = isKnownVideoExtension(probeName);
+                    boolean isAud = !isVid && isKnownAudioExtension(probeName);
+                    if (!isVid && !isAud) continue;
+
+                    long id = cursor.getLong(idxId);
+                    long size = idxSize >= 0 ? cursor.getLong(idxSize) : 0L;
+                    if (size <= 0L) continue;
+                    String title = idxTitle >= 0 ? cursor.getString(idxTitle) : null;
+                    String relPath = idxRelPath >= 0 ? cursor.getString(idxRelPath) : null;
+
+                    VideoItem item = new VideoItem();
+                    item.id = id;
+                    item.isAudio = isAud;
+                    item.uriString = (path != null && !path.isEmpty() && new File(path).canRead())
+                            ? Uri.fromFile(new File(path)).toString()
+                            : ContentUris.withAppendedId(filesUri, id).toString();
+                    item.displayName = probeName;
+                    item.title = (title != null && !title.isEmpty()) ? title : stripExtension(probeName);
+                    if (isAud) {
+                        item.artist = "Audio Track";
+                        item.album = deriveFolderName(deriveFolderPath(path, relPath));
+                    }
+                    item.durationMs = 0L;
+                    item.sizeBytes = size;
+                    item.dateAddedSec = idxAdded >= 0 ? cursor.getLong(idxAdded) : 0L;
+                    item.dateModifiedSec = idxMod >= 0 ? cursor.getLong(idxMod) : 0L;
+                    String mime = idxMime >= 0 ? cursor.getString(idxMime) : null;
+                    item.mimeType = (mime != null && !mime.isEmpty()) ? mime : (isAud ? "audio/*" : "video/*");
+                    item.path = path != null ? path : (relPath != null ? relPath + probeName : "");
+
+                    String folderPath = deriveFolderPath(path, relPath);
+                    item.folderPath = folderPath;
+                    item.folderName = deriveFolderName(folderPath);
+                    item.bucketId = folderPath;
+
+                    if (isAud) {
+                        data.allMusic.add(item);
+                    } else {
+                        data.allVideos.add(item);
+                    }
+                    data.byUri.put(item.uriString, item);
+                    if (path != null && !path.isEmpty()) seenPaths.add(path);
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+    }
+
+    private static void finalizeLibraryLists(LibraryData data) {
+        Map<String, FolderItem> videoFolders = new LinkedHashMap<>();
+        for (VideoItem item : data.allVideos) {
+            String key = (item.folderPath != null && !item.folderPath.isEmpty()) ? item.folderPath : item.bucketId;
+            FolderItem f = videoFolders.get(key);
+            if (f == null) {
+                f = new FolderItem(key, item.folderName, item.folderPath);
+                videoFolders.put(key, f);
+            }
+            f.addVideo(item);
+        }
+        data.recentVideos.addAll(data.allVideos);
+        sortByRecent(data.recentVideos);
+        for (VideoItem v : data.recentVideos) {
+            if (v.isDownload()) data.recentDownloads.add(v);
+        }
+        data.folders.addAll(videoFolders.values());
+        sortFoldersByRecent(data.folders);
+
+        Map<String, FolderItem> musicFolders = new LinkedHashMap<>();
+        for (VideoItem item : data.allMusic) {
+            String key = (item.folderPath != null && !item.folderPath.isEmpty()) ? item.folderPath : item.bucketId;
+            FolderItem f = musicFolders.get(key);
+            if (f == null) {
+                f = new FolderItem(key, item.folderName, item.folderPath);
+                musicFolders.put(key, f);
+            }
+            f.addVideo(item);
+        }
         data.recentMusic.addAll(data.allMusic);
         sortByRecent(data.recentMusic);
         for (VideoItem m : data.recentMusic) {
             if (m.isDownload()) data.musicDownloads.add(m);
         }
-        data.musicFolders.addAll(folderMap.values());
+        data.musicFolders.addAll(musicFolders.values());
         sortFoldersByRecent(data.musicFolders);
     }
 
@@ -369,13 +511,7 @@ public class MediaRepository {
     }
 
     private static boolean isMediaFileName(String name) {
-        String lower = name.toLowerCase();
-        return lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm")
-                || lower.endsWith(".mov") || lower.endsWith(".avi") || lower.endsWith(".3gp")
-                || lower.endsWith(".m4v") || lower.endsWith(".ts") || lower.endsWith(".flv")
-                || lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".flac")
-                || lower.endsWith(".aac") || lower.endsWith(".ogg") || lower.endsWith(".wav")
-                || lower.endsWith(".opus");
+        return isKnownVideoExtension(name) || isKnownAudioExtension(name);
     }
 
     private static String stripExtension(String name) {

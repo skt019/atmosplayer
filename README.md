@@ -12,9 +12,9 @@
 **iPlay** is a fast, lightweight, privacy-first (**No Tracking • No Ads**) Android HD video & music player featuring a **PIN-Locked 🔒 Private Video Vault**, YouTube-style **Pop-up Floating Mini Video (PiP)**, live **Seekbar Frame Preview**, an integrated **Dolby Atmos 7.1** virtual surround audio engine with a live **7.1 Room Surround Visualizer**, **Music Player 3D Virtual Soundstage**, **Background Music Playback** with notification & lock-screen controls, **Video Enhance HD Studio**, **Direct GitHub Auto-Update**, 12 themes, and **Zero Background Battery Saver**.
 
 - **App Name:** `iPlay` (`com.buddyapps.atmosplayer`)
-- **Current Version:** `v6.0` (`versionCode 29` • Pro Flagship Edition)
+- **Current Version:** `v7.0` (`versionCode 30` • Universal All-Format Edition)
 - **Privacy Guarantee:** **No Track • No Ads • Offline-First • Open Source (MIT)**
-- **Min SDK:** Android 8.0 (API 26) | **Target SDK:** API 36
+- **Min SDK:** Android 8.0 (API 26) | **Target SDK:** API 36 (ARM64 Universal Codec Engine)
 - **Developer:** Santosh Thakur (`skt019@gmail.com`)
 
 ---
@@ -23,7 +23,7 @@
 
 - **Official Website:** [https://skt019.github.io/iPlay/](https://skt019.github.io/iPlay/)
 - **Latest Release:** [Releases Page](https://github.com/skt019/iPlay/releases/latest)
-- **Direct APK Download:** [iPlay-v6.0.apk](https://github.com/skt019/iPlay/releases/latest/download/iPlay-v6.0.apk)
+- **Direct APK Download:** [iPlay-v7.0.apk](https://github.com/skt019/iPlay/releases/latest/download/iPlay-v7.0.apk)
 - **Obtainium Config:** [`obtainium.json`](obtainium.json) · **Source URL for Obtainium:** `https://github.com/skt019/iPlay`
 - **License:** [MIT License](LICENSE)
 
@@ -41,9 +41,12 @@
   - Tabs for **Recent** (All, Downloads, 7 Days, Today), **Folders**, **Music**, **Playlists** (Smart + Custom + **🔒 Private 4-Digit PIN Vault**), and **All Videos**.
   - **🔒 Private Vault:** Lock private videos inside `🔒 Private` behind a 4-digit PIN—moved videos are stored internally so they stay hidden from phone Gallery, File Managers & public tabs, and can be restored anytime.
   - Live debounced search, sorting, scoped-storage media deletion, and live **Now-Playing Mini Bar** above navigation tabs.
+- **Universal All-Format Engine (`UniversalPlayer` — LibVLC FFmpeg + Hardware MediaPlayer):**
+  - Plays **every major & exotic video/audio format** seamlessly: `.mp4`, `.mkv`, `.avi`, `.flv`, `.wmv`, `.mov`, `.webm`, `.ts`, `.m2ts`, `.vob`, `.mpg`, `.mpeg`, `.rmvb`, `.divx`, `.xvid`, `.3gp`, `.ogv`, `.hevc`, `.av1`, **plus audio:** `.mp3`, `.m4a`, `.aac`, `.flac`, `.alac`, `.wma`, `.ac3`, `.eac3`, `.dts`, `.truehd`, `.opus`, `.ogg`, `.wav`, `.aiff`, `.ape`, `.wv`, `.dsf`, `.mka`, `.amr`.
+  - Automatically handles `.mkv`/`.mp4` files with AC3/DTS/E-AC3 audio tracks and falls back seamlessly whenever system hardware decoders lack a codec.
 - **Full-Screen Pro Video & Music Player (`PlayerActivity`):**
-  - **Pro Video Player:** Long-press **2.0x Hold-to-Speed**, **Pinch-to-Zoom (1.0x–3.0x) & Mirror Flip**, **📸 HD Frame Snapshot** saved straight to `Pictures/iPlay/`, **⏱ Jump to Timestamp & Frame Step**, **🔖 Video Bookmarks**, **🔁 A-B Loop**, **🎧 Listen Audio Only**, YouTube-style **Pop-up Floating Mini Video (PiP)**, **live Seekbar Thumbnail Frame Preview**, **Fit / Full / Crop / 16:9 / 4:3**, **Video Enhance HD Studio**, speed `0.25x–3.0x`, subtitles, audio tracks, and graphical **Volume & Brightness Swipe OSD**.
-  - **Pro Music Player & Mood Studio:** Full-screen album art with **25 bundled Ultra-HD 2K Studio Cover Artworks** (`🎨`), **🎛 Speed, Pitch & Mood Studio** (*Slowed + Reverb*, *Nightcore*, *Deep Vocal*), **🎤 `.lrc` Lyrics & Audio Codec Analyzer**, **3 Switchable Visualizers** (*7.1 Orbit Stage*, *Pulse Rings*, *Minimal Cover*), **Up & Down Waveform Seekbar**, **Stop After Current Track** Sleep Timer, **Pro Queue Manager** (Play Next / Remove / Shuffle), **`🎧 3D Sound: ON/OFF`**, and **`▶ Bg Play: ON/OFF`**.
+  - **Pro Video Player:** Long-press **2.0x Hold-to-Speed**, **Pinch-to-Zoom (1.0x–3.0x) & Mirror Flip**, **📸 HD Frame Snapshot** saved straight to `Pictures/iPlay/`, **⏱ Jump to Timestamp & Frame Step**, **🔖 Video Bookmarks**, **🔁 A-B Loop**, **🎧 Listen Audio Only**, YouTube-style **Pop-up Floating Mini Video (PiP)**, **live Seekbar Thumbnail Frame Preview**, **Fit / Full / Crop / 16:9 / 4:3**, **Video Enhance HD Studio**, speed `0.25x–3.0x`, multi-track audio & subtitles, and graphical **Volume & Brightness Swipe OSD**.
+  - **Pro Music Player & Mood Studio:** Full-screen album art with **25 bundled HD Studio Cover Artworks** (`🎨`), **🎛 Speed, Pitch & Mood Studio** (*Slowed + Reverb*, *Nightcore*, *Deep Vocal*), **🎤 `.lrc` Lyrics & Audio Codec Analyzer**, **3 Switchable Visualizers** (*7.1 Orbit Stage*, *Pulse Rings*, *Minimal Cover*), **Up & Down Waveform Seekbar**, **Stop After Current Track** Sleep Timer, **Pro Queue Manager** (Play Next / Remove / Shuffle), **`🎧 3D Sound: ON/OFF`**, and **`▶ Bg Play: ON/OFF`**.
 - **Dolby Atmos 7.1 Surround & Interactive Room Visualizer (`DolbyAudioEngine` + `DolbyDialogHelper`):**
   - Interactive **7.1 Surround Stage Graphic** showing a seated listener in the center surrounded by 7 directional speakers (`FL`, `FR`, `C`, `SL`, `SR`, `RL`, `RR`) + `LFE` Subwoofer emitting animated directional sound waves based on live speaker levels and Virtual Effect Mode (`Auto 3D`, `Binaural 7.1`, `Transaural Stage`).
   - Sound profiles (`Dynamic`, `Movie`, `Music`, `Cinema 7.1`, `Voice`, `Custom`), API 28+ `DynamicsProcessing` 3-band MBC & Limiter, 5-Band EQ, Deep Bass Boost, Crystal Clarity, Dialogue Clarity, Night Mode, and 3D Reverb.

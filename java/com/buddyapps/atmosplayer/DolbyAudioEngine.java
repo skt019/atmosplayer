@@ -232,25 +232,32 @@ public class DolbyAudioEngine {
 
     public void applySpeakerBalance(MediaPlayer mp) {
         if (mp == null) return;
-        try {
-            if (!isAtmosEnabled() || !isAtmos71Enabled()) {
-                mp.setVolume(1.0f, 1.0f);
-                return;
-            }
-            float left = (getSpeakerLevel(0) * 0.55f + getSpeakerLevel(4) * 0.25f + getSpeakerLevel(6) * 0.20f) / 100f;
-            float right = (getSpeakerLevel(1) * 0.55f + getSpeakerLevel(5) * 0.25f + getSpeakerLevel(7) * 0.20f) / 100f;
-            // If left/right are balanced, keep unity gain (1.0f, 1.0f) cleanly
-            if (Math.abs(left - right) < 0.04f && left > 0.75f && right > 0.75f) {
-                mp.setVolume(1.0f, 1.0f);
-                return;
-            }
-            float centerBoost = getSpeakerLevel(2) / 100f * 0.15f;
-            float lVol = Math.max(0.05f, Math.min(1.0f, left + centerBoost));
-            float rVol = Math.max(0.05f, Math.min(1.0f, right + centerBoost));
-            if (getSpeakerLevel(0) == 0 && getSpeakerLevel(4) == 0 && getSpeakerLevel(6) == 0) lVol = 0f;
-            if (getSpeakerLevel(1) == 0 && getSpeakerLevel(5) == 0 && getSpeakerLevel(7) == 0) rVol = 0f;
-            mp.setVolume(lVol, rVol);
-        } catch (Throwable ignored) {}
+        float[] lr = computeSpeakerLrVolume();
+        try { mp.setVolume(lr[0], lr[1]); } catch (Throwable ignored) {}
+    }
+
+    public void applySpeakerBalance(UniversalPlayer p) {
+        if (p == null) return;
+        float[] lr = computeSpeakerLrVolume();
+        p.setVolume(lr[0], lr[1]);
+        p.applyDolbyToVlcIfNeeded(this);
+    }
+
+    private float[] computeSpeakerLrVolume() {
+        if (!isAtmosEnabled() || !isAtmos71Enabled()) {
+            return new float[]{1.0f, 1.0f};
+        }
+        float left = (getSpeakerLevel(0) * 0.55f + getSpeakerLevel(4) * 0.25f + getSpeakerLevel(6) * 0.20f) / 100f;
+        float right = (getSpeakerLevel(1) * 0.55f + getSpeakerLevel(5) * 0.25f + getSpeakerLevel(7) * 0.20f) / 100f;
+        if (Math.abs(left - right) < 0.04f && left > 0.75f && right > 0.75f) {
+            return new float[]{1.0f, 1.0f};
+        }
+        float centerBoost = getSpeakerLevel(2) / 100f * 0.15f;
+        float lVol = Math.max(0.05f, Math.min(1.0f, left + centerBoost));
+        float rVol = Math.max(0.05f, Math.min(1.0f, right + centerBoost));
+        if (getSpeakerLevel(0) == 0 && getSpeakerLevel(4) == 0 && getSpeakerLevel(6) == 0) lVol = 0f;
+        if (getSpeakerLevel(1) == 0 && getSpeakerLevel(5) == 0 && getSpeakerLevel(7) == 0) rVol = 0f;
+        return new float[]{lVol, rVol};
     }
 
     public int getReverbIndex() { return prefs.getInt(KEY_REVERB, 0); }
