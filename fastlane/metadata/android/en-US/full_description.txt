@@ -1,10 +1,9 @@
-iPlay is a fast, lightweight, open-source Android HD Video & Music Player built with No Tracking and No Ads. It features a 4-Digit PIN Private Video Vault, YouTube-style Floating Pop-up Video (PiP), Seekbar Video Frame Preview, Digital Dolby Atmos 7.1 virtual surround sound, an interactive 7.1 Surround Room Visualizer, live Music 3D Soundstage & Waveform Progress Bar, Background Music Playback, Video Enhance HD Studio, 12 Themes, and Direct GitHub Auto-Update.
+iPlay is a fast, privacy-first, open-source (MIT) Android HD Video & Music Player built with zero tracking and zero ads. Play every local video/audio format with LibVLC + Hardware acceleration, stream live Hindi/Bhojpuri/Indian IPTV with official channel logos, or sync music live across multiple Android phones over Wi-Fi/Hotspot & Bluetooth.
 
 Key Features:
-• No Track & No Ads: Zero tracking, zero telemetry, zero ads—100% private and open source (MIT).
-• Private Vault Playlist (🔒 Private): Lock sensitive videos with a 4-digit PIN so they stay hidden from phone Gallery, File Managers & public tabs, and restore anytime.
-• Pop-up Video (PiP) & Seekbar Frame Preview: Floating mini player when switching apps plus live video thumbnail previews while scrubbing.
-• Music Player with 3D Soundstage & Wave Progress Bar: Full-screen album art, animated Up & Down virtual waveform seekbar above Prev / Play-Pause / Next, 1-tap 3D Sound ON/OFF, and Background Play toggle.
-• Dolby Atmos 7.1 & Interactive Surround Room Graphic: 7.1 speaker setup with a seated center listener surrounded by 7 directional speakers + LFE subwoofer emitting live sound waves.
-• Pro Video Player: Fit, Full-Screen Stretch, Crop, 16:9, 4:3, Video Enhance HD presets, audio/subtitle track switchers, speed control, and frosted Volume & Brightness OSD.
-• Direct GitHub Auto-Update: Automatically checks GitHub Releases (ON/OFF toggle in Settings) for 1-tap updates.
+• Zero Track & Zero Ads: 100% open source (MIT). Zero analytics, zero ad SDKs, offline-first media playback with optional GitHub Releases update checking.
+• Live Indian, Hindi & Bhojpuri IPTV + Channel Logos: Syncs live Hindi/Bhojpuri/Indian Sports channels via iptv-org API with official PNG channel logos, ★ Favourites pinned on top, category filters, editable M3U URLs in Settings, and an IPTV-exclusive YouTube-style 1080p/720p/480p/360p quality switcher.
+• Live Multi-Phone Music Share (Wi-Fi/Hotspot & Bluetooth): Automatically mirror your playing Music Player song (Play/Pause/Next/Prev/Seek) across connected friend phones simultaneously over Wi-Fi/Hotspot or Bluetooth RFCOMM sync.
+• Pro Video Player & Private PIN Vault: Full-Screen Stretch (Zero Crop), Floating Pop-up Video (PiP), Seekbar Frame Preview, Video Enhance HD Studio, 2.0x Hold-to-Speed, Pinch-to-Zoom, Snapshots, and a 4-Digit PIN 🔒 Private Vault hidden from system Gallery apps.
+• Pro Music Player & Dolby Atmos 7.1: 360° 8D Spatial Orbit, Interactive 7.1 Surround Room Stage with per-speaker volume gain, Slowed+Reverb / Nightcore Mood Studio, 25 HD Studio Covers, Waveform Seekbar, .lrc Lyrics, and Background MediaSession Playback.
+• Universal All-Format Playback: Plays MKV, AVI, FLV, WMV, MOV, TS, VOB, AC3, DTS, E-AC3, FLAC, ALAC, WMA, APE, DSF, OPUS, OGG, MP4, MP3 & more.
