@@ -573,6 +573,7 @@ public class MusicPlaybackService extends Service {
             int clamped = Math.max(0, Math.min(dur, ms));
             mediaPlayer.seekTo(clamped);
             updateNotificationAndSession();
+            PartySyncManager.onLiveServiceEvent(this);
         } catch (Throwable ignored) {}
     }
 
@@ -698,6 +699,7 @@ public class MusicPlaybackService extends Service {
                     uiListener.onPrepared(dur);
                     uiListener.onPlayStateChanged(true);
                 }
+                PartySyncManager.onLiveServiceEvent(MusicPlaybackService.this);
             }
 
             @Override
@@ -758,6 +760,7 @@ public class MusicPlaybackService extends Service {
                 saveCurrentPosition();
                 updateNotificationAndSession();
                 notifyPlayState(false);
+                PartySyncManager.onLiveServiceEvent(this);
             } else {
                 int dur = getDuration();
                 if (dur > 1000 && mediaPlayer.getCurrentPosition() >= dur - 800) {
@@ -771,6 +774,7 @@ public class MusicPlaybackService extends Service {
                 }
                 updateNotificationAndSession();
                 notifyPlayState(true);
+                PartySyncManager.onLiveServiceEvent(this);
             }
         } catch (Throwable ignored) {}
     }
@@ -873,6 +877,7 @@ public class MusicPlaybackService extends Service {
         }
         isPrepared = false;
         atmosEngine.releaseEffects();
+        PartySyncManager.onLiveServiceEvent(this);
     }
 
     private void promoteToForeground() {

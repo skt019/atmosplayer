@@ -1,0 +1,4 @@
+iPlay v8.6:
+- Live Music Player Auto-Sync: Currently playing song in iPlay shares & syncs automatically across connected phones (Play/Pause/Next/Prev/Seek live sync) + quick Sync Share chip inside Music Player.
+- Dual-Mode Sync Engine: Wi-Fi/Hotspot mode upgraded with MulticastLock & active DHCP gateway probing, PLUS true Bluetooth RFCOMM multi-phone sync (play together over pure Bluetooth with no Wi-Fi).
+- Keeps Back Navigation History & Full-Screen Stretch video scaling.

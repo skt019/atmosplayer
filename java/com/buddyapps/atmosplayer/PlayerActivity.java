@@ -1107,6 +1107,9 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         musicProRow.addView(makeKmpChip("☰ Queue", new View.OnClickListener() {
             @Override public void onClick(View v) { showQueueOverlay(); }
         }));
+        musicProRow.addView(makeKmpChip("📡 Sync Share", new View.OnClickListener() {
+            @Override public void onClick(View v) { openMusicShareFromPlayer(); }
+        }));
         musicProScroll.addView(musicProRow);
         musicInfoDeck.addView(musicProScroll);
 
@@ -1895,6 +1898,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             menu.getMenu().add(0, 14, 3, "🎤  Lyrics & Codec Info");
             menu.getMenu().add(0, 15, 4, "🌊  Switch Visualizer Style");
             menu.getMenu().add(0, 21, 5, settings.isSpatial8dEnabled() ? "🌌  8D Spatial Orbit (ON)" : "🌌  8D Spatial Orbit");
+            menu.getMenu().add(0, 23, 6, "📡  Music Share (Wi-Fi / Bluetooth)");
         }
         String favLabel = isCurrentFav() ? "★  Remove from Favourite" : "☆  Add to Favourite";
         menu.getMenu().add(0, 16, 7, favLabel);
@@ -1944,11 +1948,29 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                     toggle8dOrbit();
                 } else if (id == 22) {
                     showVideoQualityDialog();
+                } else if (id == 23) {
+                    openMusicShareFromPlayer();
                 }
                 return true;
             }
         });
         menu.show();
+    }
+
+    private void openMusicShareFromPlayer() {
+        List<VideoItem> list = new ArrayList<>();
+        for (int i = 0; i < queueUris.size(); i++) {
+            boolean isAud = i < queueIsAudio.size() ? queueIsAudio.get(i) : true;
+            if (!isAud) continue;
+            VideoItem item = new VideoItem();
+            item.isAudio = true;
+            item.uriString = queueUris.get(i);
+            item.title = i < queueTitles.size() ? queueTitles.get(i) : "Music";
+            item.artist = i < queueArtists.size() ? queueArtists.get(i) : "Unknown";
+            item.albumId = i < queueAlbumIds.size() ? queueAlbumIds.get(i) : 0L;
+            list.add(item);
+        }
+        PartyShareDialogHelper.showDialog(this, list);
     }
 
     private void showStudioCoverGalleryDialog() {

@@ -222,9 +222,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Back Navigation History (No Sudden Exit): Pressing Back returns to your previously visited tabs/folders step by step and asks double-Back confirmation before exiting.",
-                "• Full Screen Stretch (Zero Crop): Selecting 'Full Stretch' in Video Player now stretches ANY video cleanly edge-to-edge on both LibVLC and Android MediaPlayer without cropping!",
-                "• Offline Multi-Phone Music Sharing (Right Above Settings): Host or Join a local Hotspot/Wi-Fi Sync Party to play the exact same offline song simultaneously on 4-5+ phones (plus Bluetooth offline share & Auracast shortcut)!"
+                "• Auto-Sync Live Music Player: Whatever song is playing in iPlay Music Player now shares & syncs automatically across connected phones (Next, Prev, Play/Pause & Seek sync in real time) — quick '📡 Sync Share' chip added inside Music Player too!",
+                "• Dual-Mode Sync Engine (Wi-Fi/Hotspot + Bluetooth iPlay Mesh): Upgraded Wi-Fi/Hotspot discovery with MulticastLock & active DHCP gateway probing, PLUS true multi-phone Bluetooth RFCOMM piconet sync so phones play the exact same song purely over Bluetooth with no Wi-Fi needed.",
+                "• Back Navigation History + Full-Screen Stretch: Smart step-by-step tab history on Back press and zero-crop edge-to-edge video stretch."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
