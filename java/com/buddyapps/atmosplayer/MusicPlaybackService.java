@@ -182,6 +182,28 @@ public class MusicPlaybackService extends Service {
     private boolean pausedByAudioFocus = false;
     private boolean isForegroundStarted = false;
     private int sleepMinutes = 0;
+    private float spatial8dPhase = 0f;
+
+    private final Runnable spatial8dRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (settings == null || !settings.isSpatial8dEnabled() || atmosEngine == null) return;
+            if (isPrepared && mediaPlayer != null) {
+                try {
+                    if (mediaPlayer.isPlaying()) {
+                        spatial8dPhase = (spatial8dPhase + 0.115f) % 628.318f;
+                        float s = 0.5f + 0.5f * (float) Math.sin(spatial8dPhase);
+                        float depth = 0.74f + 0.26f * (float) Math.cos(spatial8dPhase);
+                        float panL = Math.max(0.02f, Math.min(1.0f, (float) Math.pow(s, 1.45) * depth));
+                        float panR = Math.max(0.02f, Math.min(1.0f, (float) Math.pow(1.0f - s, 1.45) * depth));
+                        atmosEngine.setSpatialPan(panL, panR);
+                        atmosEngine.applySpeakerBalance(mediaPlayer);
+                    }
+                } catch (Throwable ignored) {}
+            }
+            handler.postDelayed(this, 60);
+        }
+    };
 
     private MediaSession mediaSession;
     private NotificationManager notifManager;
@@ -404,6 +426,8 @@ public class MusicPlaybackService extends Service {
             mediaSession = null;
         }
         artExecutor.shutdownNow();
+        handler.removeCallbacks(spatial8dRunnable);
+        if (atmosEngine != null) atmosEngine.setSpatial8dMode(false);
         instance = null;
         notifyMiniBar();
         super.onDestroy();
@@ -646,7 +670,9 @@ public class MusicPlaybackService extends Service {
                 }
                 int sid = p.getAudioSessionId();
                 if (sid > 0) atmosEngine.attachToSession(sid);
+                atmosEngine.setSpatial8dMode(settings != null && settings.isSpatial8dEnabled());
                 atmosEngine.applySpeakerBalance(p);
+                updateSpatial8dLoop();
                 applySpeed();
                 requestAudioFocus();
                 p.start();
@@ -739,6 +765,7 @@ public class MusicPlaybackService extends Service {
                 }
                 requestAudioFocus();
                 mediaPlayer.start();
+                updateSpatial8dLoop();
                 if (isBgAllowed(settings)) {
                     promoteToForeground();
                 }
@@ -869,6 +896,28 @@ public class MusicPlaybackService extends Service {
 
     public void refreshNotification() {
         updateNotificationAndSession();
+    }
+
+    public void setSpatial8dEnabled(boolean on) {
+        if (settings != null) settings.setSpatial8dEnabled(on);
+        if (atmosEngine != null) {
+            atmosEngine.setSpatial8dMode(on);
+            if (isPrepared && mediaPlayer != null) {
+                atmosEngine.applySpeakerBalance(mediaPlayer);
+            }
+        }
+        updateSpatial8dLoop();
+    }
+
+    public boolean isSpatial8dEnabled() {
+        return settings != null && settings.isSpatial8dEnabled();
+    }
+
+    private void updateSpatial8dLoop() {
+        handler.removeCallbacks(spatial8dRunnable);
+        if (settings != null && settings.isSpatial8dEnabled()) {
+            handler.post(spatial8dRunnable);
+        }
     }
 
     public void refreshDolbyEffects() {

@@ -234,21 +234,58 @@ public class DolbyAudioEngine {
         if (mp == null) return;
         float[] lr = computeSpeakerLrVolume();
         try { mp.setVolume(lr[0], lr[1]); } catch (Throwable ignored) {}
+        applyDynamicsChannelGain(lr[0], lr[1]);
     }
 
     public void applySpeakerBalance(UniversalPlayer p) {
         if (p == null) return;
         float[] lr = computeSpeakerLrVolume();
         p.setVolume(lr[0], lr[1]);
+        applyDynamicsChannelGain(lr[0], lr[1]);
         p.applyDolbyToVlcIfNeeded(this);
     }
 
     private volatile float spatialPanL = 1.0f;
     private volatile float spatialPanR = 1.0f;
+    private volatile boolean spatial8dMode = false;
 
     public void setSpatialPan(float l, float r) {
         spatialPanL = Math.max(0f, Math.min(1f, l));
         spatialPanR = Math.max(0f, Math.min(1f, r));
+    }
+
+    public void setSpatial8dMode(boolean active) {
+        if (this.spatial8dMode != active) {
+            this.spatial8dMode = active;
+            if (!active) {
+                spatialPanL = 1.0f;
+                spatialPanR = 1.0f;
+            }
+            applyCurrentSettings();
+        }
+    }
+
+    public boolean isSpatial8dMode() {
+        return spatial8dMode;
+    }
+
+    private void applyDynamicsChannelGain(float lVol, float rVol) {
+        if (Build.VERSION.SDK_INT < 28 || dynamicsProcessing == null) return;
+        try {
+            boolean needsPan = spatial8dMode || Math.abs(lVol - rVol) > 0.03f || lVol < 0.96f || rVol < 0.96f;
+            OutputRouteInfo route = getActiveOutputRoute();
+            boolean useLimiter = isAtmosEnabled() && isStudioMbcEnabled() && !route.isBluetooth;
+            boolean enableDp = useLimiter || needsPan;
+            dynamicsProcessing.setEnabled(enableDp);
+            if (!enableDp) return;
+            DynamicsProcessing.Limiter lim = new DynamicsProcessing.Limiter(
+                    true, useLimiter, 0, 1.5f, 50f, 3.0f, -0.5f, 0f);
+            dynamicsProcessing.setLimiterAllChannelsTo(lim);
+            float lDb = (lVol <= 0.015f) ? -32f : Math.max(-28f, Math.min(0f, (float) (20.0 * Math.log10(lVol))));
+            float rDb = (rVol <= 0.015f) ? -32f : Math.max(-28f, Math.min(0f, (float) (20.0 * Math.log10(rVol))));
+            dynamicsProcessing.setInputGainbyChannel(0, needsPan ? lDb : 0f);
+            dynamicsProcessing.setInputGainbyChannel(1, needsPan ? rDb : 0f);
+        } catch (Throwable ignored) {}
     }
 
     public float getEffectiveLfeScale() {
@@ -543,6 +580,8 @@ public class DolbyAudioEngine {
                         float rawRatio = Math.max(0f, Math.min(1f, surround / 1000f));
                         if (PROFILE_VOICE.equals(profile)) cap *= 0.45f;
                         else if (!atmos71) cap *= 0.72f;
+                        // Keep stereo separation razor-sharp during 8D Orbit panning
+                        if (spatial8dMode) cap *= 0.18f;
                         short s = (short) Math.max(0, Math.min(1000, Math.round(rawRatio * cap * surroundScale)));
                         virtualizer.setStrength(s);
                     }
@@ -575,19 +614,9 @@ public class DolbyAudioEngine {
             } catch (Throwable ignored) {}
         }
 
-        // 4) Pure anti-clipping Limiter on non-Bluetooth (disabled on BT so A2DP HAL stays transparent)
-        if (Build.VERSION.SDK_INT >= 28 && dynamicsProcessing != null) {
-            try {
-                boolean useLimiter = enabled && studioMbc && !isBt;
-                dynamicsProcessing.setEnabled(useLimiter);
-                if (useLimiter && dynamicsProcessing.getEnabled()) {
-                    dynamicsProcessing.setInputGainAllChannelsTo(0f);
-                    DynamicsProcessing.Limiter lim = new DynamicsProcessing.Limiter(
-                            true, true, 0, 1.5f, 50f, 3.0f, -0.5f, 0f);
-                    dynamicsProcessing.setLimiterAllChannelsTo(lim);
-                }
-            } catch (Throwable ignored) {}
-        }
+        // 4) Pure anti-clipping Limiter + per-channel balance gain (limiter disabled on BT)
+        float[] curLr = computeSpeakerLrVolume();
+        applyDynamicsChannelGain(curLr[0], curLr[1]);
 
         // 5) LoudnessEnhancer ONLY when user explicitly boosts volume > 100% or enables Night Mode
         if (loudnessEnhancer != null) {
@@ -605,10 +634,13 @@ public class DolbyAudioEngine {
 
         if (presetReverb != null) {
             try {
-                boolean revOn = enabled && reverbIdx > 0 && reverbIdx < REVERB_PRESETS.length;
+                boolean revOn = (enabled && reverbIdx > 0 && reverbIdx < REVERB_PRESETS.length) || spatial8dMode;
                 presetReverb.setEnabled(revOn);
                 if (revOn) {
-                    presetReverb.setPreset(REVERB_PRESETS[reverbIdx]);
+                    short preset = (reverbIdx > 0 && reverbIdx < REVERB_PRESETS.length)
+                            ? REVERB_PRESETS[reverbIdx]
+                            : PresetReverb.PRESET_SMALLROOM;
+                    presetReverb.setPreset(preset);
                 }
             } catch (Throwable ignored) {}
         }

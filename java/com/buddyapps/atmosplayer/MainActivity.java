@@ -66,7 +66,8 @@ public class MainActivity extends Activity {
     private static final int TAB_FOLDERS = 1;
     private static final int TAB_MUSIC = 2;
     private static final int TAB_PLAYLISTS = 3;
-    private static final int TAB_ALL = 4;
+    private static final int TAB_IPTV = 4;
+    private static final int TAB_ALL = 5;
 
     private static final int RECENT_ALL = 0;
     private static final int RECENT_DOWNLOADS = 1;
@@ -95,7 +96,11 @@ public class MainActivity extends Activity {
     private DolbyAudioEngine atmosEngine;
     private PlaylistStore playlistStore;
     private PrivateVaultStore privateVault;
+    private IptvStore iptvStore;
     private SettingsStore settings;
+    private String iptvCategoryFilter = "All";
+    private boolean iptvFavOnly = false;
+    private boolean iptvAutoSyncedOnce = false;
     private MediaRepository.LibraryData library = new MediaRepository.LibraryData();
 
     private final ExecutorService bgExecutor = Executors.newSingleThreadExecutor();
@@ -132,9 +137,9 @@ public class MainActivity extends Activity {
     private TextView miniTitleTv;
     private TextView miniSubTv;
     private TextView miniPlayPauseBtn;
-    private final LinearLayout[] navTabs = new LinearLayout[5];
-    private final Nav3dIconView[] navIcons = new Nav3dIconView[5];
-    private final TextView[] navLabels = new TextView[5];
+    private final LinearLayout[] navTabs = new LinearLayout[6];
+    private final Nav3dIconView[] navIcons = new Nav3dIconView[6];
+    private final TextView[] navLabels = new TextView[6];
 
     private final List<Object> displayRows = new ArrayList<>();
     private final List<VideoItem> cachedMediaList = new ArrayList<>();
@@ -152,6 +157,7 @@ public class MainActivity extends Activity {
         atmosEngine = new DolbyAudioEngine(this);
         playlistStore = new PlaylistStore(this);
         privateVault = new PrivateVaultStore(this);
+        iptvStore = new IptvStore(this);
         settings = new SettingsStore(this);
         appliedTheme = settings.getTheme();
         UiHelper.applyTheme(this);
@@ -214,9 +220,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• 3D Glass Bottom Icons & Pro Glass Theme: Glossy custom 3D navigation icons (Recent, Folders, Music, Playlists, All) inside elevated frosted glass capsules + deeper Liquid Glass aurora surfaces.",
-                "• Effective 7.1 Speaker Setup: Tap ANY speaker (FL, FR, C, LFE, SL, SR, RL, RR) right on the room diagram to control its individual volume (Mute/-/+/%), hear a localized speaker Test Chime, and feel unmistakable Left/Right, Sub-Bass & Vocal Center tuning!",
-                "• Pro Player Upgrades: Added 8D Spatial Orbit (360° audio wave), Network Stream / IPTV URL player, Music Artists & Albums filters, external .lrc Lyrics picker, Video Chapter Jump & 1-tap Share!"
+                "• Indian Live IPTV Tab (between Playlists & All): Loaded with GitHub iptv-org Indian channels, ★ Favourites pinned right at the TOP, category filters & 1-tap ☆/★ starring!",
+                "• Editable IPTV Source Settings: Update Indian IPTV channels anytime, edit or add M3U URLs, or delete/clear URLs & restore defaults inside Settings.",
+                "• Premium Video Player Icons & Fixed 8D Orbit: Upgraded all Video HUD buttons to glossy custom vector icons and fixed 8D Spatial Orbit to smoothly circle 360° across every song & Bluetooth!"
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -271,6 +277,9 @@ public class MainActivity extends Activity {
             reloadLibraryAsync(false);
         } else if (activeTab == TAB_PLAYLISTS) {
             reloadPlaylistState();
+        } else if (activeTab == TAB_IPTV) {
+            rebuildSubHeader();
+            rebuildVisibleRows();
         }
     }
 
@@ -657,15 +666,15 @@ public class MainActivity extends Activity {
 
         rootLayout.addView(UiHelper.makeDivider(this));
 
-        // Bottom Navigation (5 tabs with glossy 3D Glass Icons)
+        // Bottom Navigation (6 tabs with glossy 3D Glass Icons — IPTV between Playlists and All)
         LinearLayout navBar = new LinearLayout(this);
         navBar.setOrientation(LinearLayout.HORIZONTAL);
         UiHelper.applyGlassDock(navBar, this, true);
-        navBar.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 6),
-                UiHelper.dp(this, 6), UiHelper.dp(this, 12));
+        navBar.setPadding(UiHelper.dp(this, 4), UiHelper.dp(this, 6),
+                UiHelper.dp(this, 4), UiHelper.dp(this, 12));
 
-        String[] labels = {"Recent", "Folders", "Music", "Playlists", "All"};
-        for (int i = 0; i < 5; i++) {
+        String[] labels = {"Recent", "Folders", "Music", "Playlists", "IPTV", "All"};
+        for (int i = 0; i < 6; i++) {
             final int tabIdx = i;
             LinearLayout tabItem = new LinearLayout(this);
             tabItem.setOrientation(LinearLayout.VERTICAL);
@@ -674,17 +683,17 @@ public class MainActivity extends Activity {
                     UiHelper.dp(this, 2), UiHelper.dp(this, 5));
             LinearLayout.LayoutParams tiLp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            tiLp.leftMargin = i > 0 ? UiHelper.dp(this, 3) : 0;
+            tiLp.leftMargin = i > 0 ? UiHelper.dp(this, 2) : 0;
             tabItem.setLayoutParams(tiLp);
 
             Nav3dIconView icon3d = new Nav3dIconView(this, i);
             icon3d.setLayoutParams(new LinearLayout.LayoutParams(
-                    UiHelper.dp(this, 30), UiHelper.dp(this, 26)));
+                    UiHelper.dp(this, 28), UiHelper.dp(this, 25)));
             tabItem.addView(icon3d);
 
             TextView tv = new TextView(this);
             tv.setText(labels[i]);
-            tv.setTextSize(10.5f);
+            tv.setTextSize(9.8f);
             tv.setGravity(Gravity.CENTER);
             tv.setSingleLine(true);
             LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
@@ -940,10 +949,25 @@ public class MainActivity extends Activity {
         refreshNavStyle();
         rebuildSubHeader();
         rebuildVisibleRows();
+        if (tab == TAB_IPTV) {
+            if (!hasAllPermissions()) {
+                permissionBox.setVisibility(View.GONE);
+                listView.setVisibility(View.VISIBLE);
+            }
+            if (!iptvAutoSyncedOnce && !iptvStore.getSourceUrls().isEmpty()
+                    && iptvStore.getLastUpdatedMs() == 0L) {
+                iptvAutoSyncedOnce = true;
+                syncIptvChannelsAsync(true);
+            }
+        } else if (!hasAnyMediaPermission()) {
+            permissionBox.setVisibility(View.VISIBLE);
+            listView.setVisibility(View.GONE);
+            emptyTv.setVisibility(View.GONE);
+        }
     }
 
     private void refreshNavStyle() {
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 6; i++) {
             boolean sel = i == activeTab;
             navIcons[i].setSelectedTab(sel);
             navIcons[i].setScaleX(sel ? 1.10f : 1.0f);
@@ -1257,6 +1281,91 @@ public class MainActivity extends Activity {
                 bar.addView(newBtn);
                 subHeaderBox.addView(bar);
             }
+
+        } else if (activeTab == TAB_IPTV) {
+            HorizontalScrollView catScroll = new HorizontalScrollView(this);
+            catScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout chips = new LinearLayout(this);
+            chips.setOrientation(LinearLayout.HORIZONTAL);
+
+            int favCount = iptvStore.getFavouriteUrls().size();
+            List<String> cats = new ArrayList<>();
+            cats.add("All");
+            cats.add("★ Favourites");
+            String[] preferred = {"News", "Music", "Entertainment", "Movies", "Sports", "Religious"};
+            List<String> actualCats = iptvStore.getCategories();
+            for (String p : preferred) {
+                if (actualCats.contains(p) && !cats.contains(p)) cats.add(p);
+            }
+            for (String c : actualCats) {
+                if (!cats.contains(c) && cats.size() < 12) cats.add(c);
+            }
+            for (int i = 0; i < cats.size(); i++) {
+                final String cName = cats.get(i);
+                final boolean isFavChip = i == 1;
+                boolean selected = isFavChip ? iptvFavOnly : (!iptvFavOnly && cName.equalsIgnoreCase(iptvCategoryFilter));
+                String lbl = isFavChip ? ("★ Favourites (" + favCount + ")") : cName;
+                TextView p = UiHelper.makePill(this, lbl, selected);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i > 0) lp.leftMargin = UiHelper.dp(this, 6);
+                p.setLayoutParams(lp);
+                p.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (isFavChip) {
+                            iptvFavOnly = true;
+                        } else {
+                            iptvFavOnly = false;
+                            iptvCategoryFilter = cName;
+                        }
+                        rebuildSubHeader();
+                        rebuildVisibleRows();
+                    }
+                });
+                chips.addView(p);
+            }
+            catScroll.addView(chips);
+            subHeaderBox.addView(catScroll);
+
+            LinearLayout bar = new LinearLayout(this);
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bLp.topMargin = UiHelper.dp(this, 8);
+            bar.setLayoutParams(bLp);
+
+            TextView infoTv = new TextView(this);
+            int total = iptvStore.getTotalChannelCount();
+            boolean hasSrc = !iptvStore.getSourceUrls().isEmpty();
+            infoTv.setText(hasSrc
+                    ? "🇮🇳 Indian IPTV (" + total + " ch • ★ Favs on top)"
+                    : "IPTV Source Deleted • Add URL in Settings");
+            infoTv.setTextColor(UiHelper.TEXT_SECONDARY);
+            infoTv.setTextSize(12);
+            infoTv.setSingleLine(true);
+            infoTv.setEllipsize(TextUtils.TruncateAt.END);
+            infoTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            bar.addView(infoTv);
+
+            TextView syncBtn = UiHelper.makePill(this, "🔄 Sync", true);
+            syncBtn.setTextSize(11);
+            syncBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { syncIptvChannelsAsync(false); }
+            });
+            bar.addView(syncBtn);
+
+            TextView srcBtn = UiHelper.makePill(this, "⚙ URL", false);
+            srcBtn.setTextSize(11);
+            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sLp.leftMargin = UiHelper.dp(this, 6);
+            srcBtn.setLayoutParams(sLp);
+            srcBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showQuickIptvUrlDialog(); }
+            });
+            bar.addView(srcBtn);
+            subHeaderBox.addView(bar);
 
         } else if (activeTab == TAB_ALL) {
             LinearLayout chips = new LinearLayout(this);
@@ -1634,6 +1743,16 @@ public class MainActivity extends Activity {
                 emptyTv.setText("No playlists yet. Tap + New Playlist.");
             }
 
+        } else if (activeTab == TAB_IPTV) {
+            displayRows.addAll(iptvStore.getChannelsOrdered(iptvCategoryFilter, searchQuery, iptvFavOnly));
+            if (iptvStore.getSourceUrls().isEmpty() && iptvStore.getTotalChannelCount() == 0) {
+                emptyTv.setText("IPTV URL cleared. Add your Indian/Custom M3U URL in Settings or tap ⚙ URL above.");
+            } else {
+                emptyTv.setText(iptvFavOnly
+                        ? "No favourite IPTV channels yet. Tap ☆ on any channel to pin it at the top."
+                        : "No matching IPTV channels found. Tap 🔄 Sync to load channels.");
+            }
+
         } else if (activeTab == TAB_ALL) {
             displayRows.addAll(getFilteredAllVideos());
             emptyTv.setText("No videos found");
@@ -1644,7 +1763,7 @@ public class MainActivity extends Activity {
             if (o instanceof VideoItem) cachedMediaList.add((VideoItem) o);
         }
         listAdapter.notifyDataSetChanged();
-        if (hasAnyMediaPermission()) {
+        if (hasAnyMediaPermission() || activeTab == TAB_IPTV) {
             emptyTv.setVisibility(displayRows.isEmpty() ? View.VISIBLE : View.GONE);
         }
     }
@@ -2028,13 +2147,14 @@ public class MainActivity extends Activity {
         @Override public int getCount() { return displayRows.size(); }
         @Override public Object getItem(int position) { return displayRows.get(position); }
         @Override public long getItemId(int position) { return position; }
-        @Override public int getViewTypeCount() { return 3; }
+        @Override public int getViewTypeCount() { return 4; }
 
         @Override
         public int getItemViewType(int position) {
             Object obj = displayRows.get(position);
             if (obj instanceof FolderItem) return 1;
             if (obj instanceof PlaylistStore.Playlist) return 2;
+            if (obj instanceof IptvStore.Channel) return 3;
             return 0;
         }
 
@@ -2043,6 +2163,7 @@ public class MainActivity extends Activity {
             Object item = displayRows.get(position);
             if (item instanceof FolderItem) return bindFolderRow((FolderItem) item, convertView);
             if (item instanceof PlaylistStore.Playlist) return bindPlaylistRow((PlaylistStore.Playlist) item, convertView);
+            if (item instanceof IptvStore.Channel) return bindIptvRow((IptvStore.Channel) item, position, convertView);
             return bindMediaRow((VideoItem) item, position, convertView);
         }
 
@@ -2437,6 +2558,136 @@ public class MainActivity extends Activity {
                 String sub = (p.subtitle != null && !p.subtitle.isEmpty()) ? " • " + p.subtitle : "";
                 h.countTv.setText(getPlaylistMedia(p).size() + " items" + sub);
             }
+            return h.wrapper;
+        }
+
+        private class IptvHolder {
+            LinearLayout wrapper;
+            TextView icon;
+            TextView nameTv;
+            TextView favBadge;
+            TextView liveBadge;
+            TextView groupBadge;
+            TextView starBtn;
+            IptvStore.Channel boundChannel;
+        }
+
+        private View bindIptvRow(IptvStore.Channel ch, int pos, View convertView) {
+            final IptvHolder h;
+            if (convertView == null || !(convertView.getTag() instanceof IptvHolder)) {
+                h = new IptvHolder();
+                LinearLayout card = new LinearLayout(MainActivity.this);
+                card.setOrientation(LinearLayout.HORIZONTAL);
+                card.setGravity(Gravity.CENTER_VERTICAL);
+                card.setBackground(UiHelper.borderedRectPx(
+                        MainActivity.this, UiHelper.BG_CARD, UiHelper.BORDER_SUBTLE, 1, 12));
+                int pad = UiHelper.dp(MainActivity.this, 10);
+                card.setPadding(pad, pad, pad, pad);
+
+                h.wrapper = new LinearLayout(MainActivity.this);
+                h.wrapper.setOrientation(LinearLayout.VERTICAL);
+                h.wrapper.setPadding(0, UiHelper.dp(MainActivity.this, 4), 0, UiHelper.dp(MainActivity.this, 4));
+                h.wrapper.addView(card);
+
+                h.icon = new TextView(MainActivity.this);
+                h.icon.setText("📺");
+                h.icon.setTextSize(20);
+                h.icon.setGravity(Gravity.CENTER);
+                h.icon.setBackground(UiHelper.roundRectPx(MainActivity.this, UiHelper.ACCENT_DIM, 10));
+                h.icon.setLayoutParams(new LinearLayout.LayoutParams(
+                        UiHelper.dp(MainActivity.this, 44), UiHelper.dp(MainActivity.this, 44)));
+                card.addView(h.icon);
+
+                LinearLayout col = new LinearLayout(MainActivity.this);
+                col.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                cLp.leftMargin = UiHelper.dp(MainActivity.this, 10);
+                col.setLayoutParams(cLp);
+
+                h.nameTv = new TextView(MainActivity.this);
+                h.nameTv.setTextColor(UiHelper.TEXT_PRIMARY);
+                h.nameTv.setTextSize(14.5f);
+                h.nameTv.setTypeface(null, Typeface.BOLD);
+                h.nameTv.setSingleLine(true);
+                h.nameTv.setEllipsize(TextUtils.TruncateAt.END);
+                col.addView(h.nameTv);
+
+                LinearLayout badgeRow = new LinearLayout(MainActivity.this);
+                badgeRow.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                brLp.topMargin = UiHelper.dp(MainActivity.this, 4);
+                badgeRow.setLayoutParams(brLp);
+
+                h.favBadge = UiHelper.makeBadge(MainActivity.this, "★ FAVOURITE",
+                        Color.parseColor("#422006"), UiHelper.AMBER);
+                LinearLayout.LayoutParams fbLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                fbLp.rightMargin = UiHelper.dp(MainActivity.this, 5);
+                h.favBadge.setLayoutParams(fbLp);
+                badgeRow.addView(h.favBadge);
+
+                h.liveBadge = UiHelper.makeBadge(MainActivity.this, "● LIVE",
+                        Color.parseColor("#450A0A"), Color.parseColor("#F87171"));
+                LinearLayout.LayoutParams lbLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lbLp.rightMargin = UiHelper.dp(MainActivity.this, 5);
+                h.liveBadge.setLayoutParams(lbLp);
+                badgeRow.addView(h.liveBadge);
+
+                h.groupBadge = UiHelper.makeBadge(MainActivity.this, "General",
+                        UiHelper.ACCENT_DIM, UiHelper.ACCENT);
+                badgeRow.addView(h.groupBadge);
+                col.addView(badgeRow);
+                card.addView(col);
+
+                h.starBtn = new TextView(MainActivity.this);
+                h.starBtn.setTextSize(22);
+                h.starBtn.setGravity(Gravity.CENTER);
+                h.starBtn.setPadding(UiHelper.dp(MainActivity.this, 10), UiHelper.dp(MainActivity.this, 6),
+                        UiHelper.dp(MainActivity.this, 6), UiHelper.dp(MainActivity.this, 6));
+                h.starBtn.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (h.boundChannel == null) return;
+                        boolean added = iptvStore.toggleFavourite(h.boundChannel.url);
+                        Toast.makeText(MainActivity.this,
+                                added ? "★ Pinned to top of IPTV" : "Removed from IPTV Favourites",
+                                Toast.LENGTH_SHORT).show();
+                        rebuildSubHeader();
+                        rebuildVisibleRows();
+                    }
+                });
+                card.addView(h.starBtn);
+
+                TextView menuBtn = new TextView(MainActivity.this);
+                menuBtn.setText("⋮");
+                menuBtn.setTextColor(UiHelper.TEXT_SECONDARY);
+                menuBtn.setTextSize(19);
+                menuBtn.setPadding(UiHelper.dp(MainActivity.this, 6), UiHelper.dp(MainActivity.this, 6),
+                        UiHelper.dp(MainActivity.this, 4), UiHelper.dp(MainActivity.this, 6));
+                menuBtn.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (h.boundChannel != null) showIptvChannelMenu(h.boundChannel);
+                    }
+                });
+                card.addView(menuBtn);
+
+                card.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (h.boundChannel != null) playIptvChannel(h.boundChannel);
+                    }
+                });
+                h.wrapper.setTag(h);
+            } else {
+                h = (IptvHolder) convertView.getTag();
+            }
+
+            h.boundChannel = ch;
+            h.nameTv.setText(ch.name);
+            h.favBadge.setVisibility(ch.isFavourite ? View.VISIBLE : View.GONE);
+            h.groupBadge.setText(ch.group != null && !ch.group.isEmpty() ? ch.group : "Live TV");
+            h.starBtn.setText(ch.isFavourite ? "★" : "☆");
+            h.starBtn.setTextColor(ch.isFavourite ? UiHelper.AMBER : UiHelper.TEXT_SECONDARY);
             return h.wrapper;
         }
     }
@@ -2865,6 +3116,119 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void syncIptvChannelsAsync(final boolean silent) {
+        if (!silent) {
+            Toast.makeText(this, "Updating Indian IPTV channels from URL…", Toast.LENGTH_SHORT).show();
+        }
+        bgExecutor.execute(new Runnable() {
+            @Override public void run() {
+                final IptvStore.SyncResult res = iptvStore.updateFromConfiguredUrlsSync();
+                mainHandler.post(new Runnable() {
+                    @Override public void run() {
+                        if (activeTab == TAB_IPTV) {
+                            rebuildSubHeader();
+                            rebuildVisibleRows();
+                        }
+                        if (!silent || res.success) {
+                            Toast.makeText(MainActivity.this, res.message, Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private void showQuickIptvUrlDialog() {
+        final EditText et = new EditText(this);
+        et.setText(iptvStore.getPrimaryUrl());
+        et.setHint(IptvStore.DEFAULT_INDIA_M3U_URL);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        et.setTextColor(UiHelper.TEXT_PRIMARY);
+        et.setHintTextColor(UiHelper.TEXT_SECONDARY);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 8), UiHelper.dp(this, 16), 0);
+        wrap.addView(et, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this)
+                .setTitle("🌐 Edit IPTV M3U Source URL")
+                .setMessage("Edit or replace GitHub Indian IPTV M3U link, or tap Delete URL to clear:")
+                .setView(wrap)
+                .setPositiveButton("Save & Update", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        String u = et.getText() != null ? et.getText().toString().trim() : "";
+                        iptvStore.setSingleSourceUrl(u);
+                        if (u.isEmpty()) {
+                            rebuildSubHeader();
+                            rebuildVisibleRows();
+                        } else {
+                            syncIptvChannelsAsync(false);
+                        }
+                    }
+                })
+                .setNeutralButton("Delete URL", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        iptvStore.deleteAllSourcesAndChannels();
+                        rebuildSubHeader();
+                        rebuildVisibleRows();
+                        Toast.makeText(MainActivity.this, "IPTV URL & channels deleted", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void playIptvChannel(IptvStore.Channel target) {
+        List<VideoItem> queue = new ArrayList<>();
+        int startIdx = 0;
+        for (Object obj : displayRows) {
+            if (obj instanceof IptvStore.Channel) {
+                IptvStore.Channel ch = (IptvStore.Channel) obj;
+                VideoItem vi = new VideoItem();
+                vi.uriString = ch.url;
+                vi.title = ch.name;
+                vi.artist = (ch.group != null && !ch.group.isEmpty() ? ch.group : "Live TV") + " • IPTV";
+                vi.isAudio = false;
+                if (ch.url.equals(target.url)) startIdx = queue.size();
+                queue.add(vi);
+            }
+        }
+        if (queue.isEmpty()) {
+            VideoItem vi = new VideoItem();
+            vi.uriString = target.url;
+            vi.title = target.name;
+            vi.artist = "Live IPTV";
+            queue.add(vi);
+        }
+        openPlayer(queue, startIdx);
+    }
+
+    private void showIptvChannelMenu(final IptvStore.Channel ch) {
+        final String favLbl = ch.isFavourite ? "★ Remove from Top Favourites" : "☆ Pin to Top Favourites";
+        String[] opts = {"▶ Watch Live Channel", favLbl, "🗑 Delete Channel"};
+        new AlertDialog.Builder(this)
+                .setTitle(ch.name)
+                .setItems(opts, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) {
+                            playIptvChannel(ch);
+                        } else if (which == 1) {
+                            boolean added = iptvStore.toggleFavourite(ch.url);
+                            Toast.makeText(MainActivity.this,
+                                    added ? "★ Pinned to top of IPTV" : "Removed from IPTV Favourites",
+                                    Toast.LENGTH_SHORT).show();
+                            rebuildSubHeader();
+                            rebuildVisibleRows();
+                        } else {
+                            iptvStore.deleteChannel(ch.url);
+                            rebuildSubHeader();
+                            rebuildVisibleRows();
+                            Toast.makeText(MainActivity.this, "Channel deleted", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .show();
+    }
+
     /** Custom-drawn glossy 3D isometric bottom navigation icon view. */
     private static final class Nav3dIconView extends View {
         private final int tabIndex;
@@ -2911,6 +3275,9 @@ public class MainActivity extends Activity {
             } else if (tabIndex == 3) {
                 topCol = selected ? Color.parseColor("#34D399") : Color.parseColor("#64748B");
                 botCol = selected ? Color.parseColor("#0284C7") : Color.parseColor("#334155");
+            } else if (tabIndex == 4) {
+                topCol = selected ? Color.parseColor("#22D3EE") : Color.parseColor("#64748B");
+                botCol = selected ? Color.parseColor("#A855F7") : Color.parseColor("#334155");
             } else {
                 topCol = selected ? Color.parseColor("#F472B6") : Color.parseColor("#64748B");
                 botCol = selected ? Color.parseColor("#6366F1") : Color.parseColor("#334155");
@@ -3027,6 +3394,41 @@ public class MainActivity extends Activity {
                 paint.setColor(Color.WHITE);
                 canvas.drawRect(cx - dp(7.2f), cy - dp(0.6f), cx + dp(2.2f), cy + dp(0.9f), paint);
                 canvas.drawRect(cx - dp(7.2f), cy + dp(2.6f), cx - dp(0.2f), cy + dp(4.1f), paint);
+            } else if (tabIndex == 4) {
+                // 3D Live IPTV Broadcast Screen + Twin Antennas
+                paint.setShader(null);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(1.6f));
+                paint.setColor(selected ? Color.parseColor("#38BDF8") : Color.parseColor("#94A3B8"));
+                canvas.drawLine(cx, cy - dp(4.8f), cx - dp(4.5f), cy - dp(9.5f), paint);
+                canvas.drawLine(cx, cy - dp(4.8f), cx + dp(4.5f), cy - dp(9.5f), paint);
+                paint.setStyle(Paint.Style.FILL);
+
+                paint.setColor(Color.argb(170, 15, 23, 42));
+                rf.set(cx - dp(9.5f), cy - dp(4.2f), cx + dp(10.2f), cy + dp(7.8f));
+                canvas.drawRoundRect(rf, dp(3.0f), dp(3.0f), paint);
+
+                paint.setShader(bodyGrad);
+                rf.set(cx - dp(10.5f), cy - dp(5.2f), cx + dp(9.5f), cy + dp(6.8f));
+                canvas.drawRoundRect(rf, dp(3.0f), dp(3.0f), paint);
+                paint.setShader(null);
+
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(1.1f));
+                paint.setColor(Color.argb(selected ? 215 : 110, 255, 255, 255));
+                canvas.drawRoundRect(rf, dp(3.0f), dp(3.0f), paint);
+                paint.setStyle(Paint.Style.FILL);
+
+                // Live broadcast dot + play arrow
+                paint.setColor(selected ? Color.parseColor("#EF4444") : Color.parseColor("#94A3B8"));
+                canvas.drawCircle(cx - dp(4.2f), cy + dp(0.8f), dp(2.0f), paint);
+                paint.setColor(Color.WHITE);
+                path.reset();
+                path.moveTo(cx + dp(0.2f), cy - dp(2.0f));
+                path.lineTo(cx + dp(5.2f), cy + dp(0.8f));
+                path.lineTo(cx + dp(0.2f), cy + dp(3.6f));
+                path.close();
+                canvas.drawPath(path, paint);
             } else {
                 // 3D Cinema Film Strip & Sprockets
                 paint.setShader(null);

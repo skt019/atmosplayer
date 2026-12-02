@@ -180,7 +180,12 @@ public class SettingsStore {
 
     public int getMusicVisStyle() { return prefs.getInt("music_vis_style", 0); }
     public void setMusicVisStyle(int style) {
-        prefs.edit().putInt("music_vis_style", ((style % 3) + 3) % 3).apply();
+        prefs.edit().putInt("music_vis_style", ((style % 4) + 4) % 4).apply();
+    }
+
+    public boolean isSpatial8dEnabled() { return prefs.getBoolean("spatial_8d_orbit", false); }
+    public void setSpatial8dEnabled(boolean on) {
+        prefs.edit().putBoolean("spatial_8d_orbit", on).apply();
     }
 
     public float getAudioPitch() { return prefs.getFloat("audio_pitch", 1.0f); }

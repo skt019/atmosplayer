@@ -15,6 +15,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -34,6 +35,7 @@ public class SettingsActivity extends Activity {
 
     private SettingsStore settings;
     private DolbyAudioEngine atmosEngine;
+    private IptvStore iptvStore;
     private LinearLayout rootLayout;
     private LinearLayout contentList;
     private final List<VideoItem> pendingDeleteItems = new ArrayList<>();
@@ -44,6 +46,7 @@ public class SettingsActivity extends Activity {
         super.onCreate(savedInstanceState);
         settings = new SettingsStore(this);
         atmosEngine = new DolbyAudioEngine(this);
+        iptvStore = new IptvStore(this);
         buildUi();
     }
 
@@ -320,7 +323,35 @@ public class SettingsActivity extends Activity {
                     }
                 });
 
-        // 6. App Updates (Direct GitHub Releases)
+        // 6. Live IPTV (Indian Channels & Custom Editable M3U URLs)
+        addSectionHeader("Live IPTV (India & Custom M3U)");
+        String curIptvUrl = iptvStore.getPrimaryUrl();
+        int iptvCount = iptvStore.getTotalChannelCount();
+        addActionRow("Edit IPTV Source URL(s)",
+                (curIptvUrl.isEmpty() ? "No URL set (Deleted)" : curIptvUrl) + " • " + iptvCount + " channels",
+                new Runnable() {
+                    @Override public void run() { showEditIptvUrlDialog(); }
+                });
+        addActionRow("Update Indian IPTV Channels",
+                "Fetch latest channels from configured GitHub / custom M3U link",
+                new Runnable() {
+                    @Override public void run() { runIptvSyncInSettings(); }
+                });
+        addActionRow("Delete IPTV URL & Channels",
+                "Remove saved IPTV M3U URL and clear channel list cleanly",
+                new Runnable() {
+                    @Override public void run() { confirmDeleteIptvSettings(); }
+                });
+        addActionRow("Restore Default GitHub India IPTV",
+                IptvStore.DEFAULT_INDIA_M3U_URL,
+                new Runnable() {
+                    @Override public void run() {
+                        iptvStore.restoreDefaultIndiaSource();
+                        runIptvSyncInSettings();
+                    }
+                });
+
+        // 7. App Updates (Direct GitHub Releases)
         addSectionHeader("App Updates (GitHub)");
         addSwitchRow("Auto Update Check (GitHub)",
                 "Automatically check skt019/iPlay on GitHub and show update popup when a new APK is published",
@@ -386,6 +417,81 @@ public class SettingsActivity extends Activity {
         });
         footer.addView(contactTv);
         contentList.addView(footer);
+    }
+
+    private void showEditIptvUrlDialog() {
+        final EditText et = new EditText(this);
+        List<String> urls = iptvStore.getSourceUrls();
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < urls.size(); i++) {
+            if (i > 0) cur.append("\n");
+            cur.append(urls.get(i));
+        }
+        et.setText(cur.toString());
+        et.setHint(IptvStore.DEFAULT_INDIA_M3U_URL);
+        et.setMinLines(2);
+        et.setMaxLines(5);
+        et.setTextColor(UiHelper.TEXT_PRIMARY);
+        et.setHintTextColor(UiHelper.TEXT_SECONDARY);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 10), UiHelper.dp(this, 16), 0);
+        wrap.addView(et, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this)
+                .setTitle("Edit / Add IPTV M3U URL(s)")
+                .setMessage("One M3U / GitHub Raw URL per line. Clear text to remove.")
+                .setView(wrap)
+                .setPositiveButton("Save & Update", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        String raw = et.getText() != null ? et.getText().toString().trim() : "";
+                        iptvStore.setSingleSourceUrl(raw);
+                        if (raw.isEmpty()) {
+                            populateSettings();
+                            Toast.makeText(SettingsActivity.this, "IPTV URL cleared", Toast.LENGTH_SHORT).show();
+                        } else {
+                            runIptvSyncInSettings();
+                        }
+                    }
+                })
+                .setNeutralButton("Delete URL", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        iptvStore.deleteAllSourcesAndChannels();
+                        populateSettings();
+                        Toast.makeText(SettingsActivity.this, "IPTV URL & channels deleted", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void runIptvSyncInSettings() {
+        Toast.makeText(this, "Updating IPTV channels from URL…", Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final IptvStore.SyncResult res = iptvStore.updateFromConfiguredUrlsSync();
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        populateSettings();
+                        Toast.makeText(SettingsActivity.this, res.message, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void confirmDeleteIptvSettings() {
+        new AlertDialog.Builder(this)
+                .setTitle("Delete IPTV URL & Channels?")
+                .setMessage("This will remove the saved Indian/custom IPTV URL and clear all downloaded IPTV channels. You can add a new URL or restore defaults anytime.")
+                .setPositiveButton("Delete", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        iptvStore.deleteAllSourcesAndChannels();
+                        populateSettings();
+                        Toast.makeText(SettingsActivity.this, "IPTV URL & channels deleted", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void openContactEmail() {

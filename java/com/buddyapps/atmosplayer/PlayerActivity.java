@@ -31,8 +31,10 @@ import android.graphics.Shader;
 import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
+import android.graphics.drawable.LayerDrawable;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
@@ -301,11 +303,14 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             try { playing = mp.isPlaying(); } catch (Exception ignored) {}
             if (!playing) return;
             eqPulsePhase = (eqPulsePhase + 0.28f) % 628.318f;
-            if (spatial8dEnabled) {
-                spatial8dPhase = (spatial8dPhase + 0.065f) % 628.318f;
-                float panL = 0.22f + 0.78f * (0.5f + 0.5f * (float) Math.sin(spatial8dPhase));
-                float panR = 0.22f + 0.78f * (0.5f - 0.5f * (float) Math.sin(spatial8dPhase));
+            if (!isServiceAudioActive() && settings.isSpatial8dEnabled()) {
+                spatial8dPhase = (spatial8dPhase + 0.125f) % 628.318f;
+                float s = 0.5f + 0.5f * (float) Math.sin(spatial8dPhase);
+                float depth = 0.74f + 0.26f * (float) Math.cos(spatial8dPhase);
+                float panL = Math.max(0.02f, Math.min(1.0f, (float) Math.pow(s, 1.45) * depth));
+                float panR = Math.max(0.02f, Math.min(1.0f, (float) Math.pow(1.0f - s, 1.45) * depth));
                 DolbyAudioEngine eng = activeAtmosEngine();
+                eng.setSpatial8dMode(true);
                 eng.setSpatialPan(panL, panR);
                 eng.applySpeakerBalance(mp);
             }
@@ -764,7 +769,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         if (totalTimeTv != null) totalTimeTv.setText(durStr);
         if (musicTotalTimeTv != null) musicTotalTimeTv.setText(durStr);
         if (musicWaveSeekBar != null) musicWaveSeekBar.setProgress(svc.getCurrentPosition(), dur);
-        if (speedBtn != null) speedBtn.setText("⚡ " + SPEEDS[speedIndex] + "x");
+        if (speedBtn != null) speedBtn.setText(SPEEDS[speedIndex] + "x");
         refreshHeaderState();
         updateModeVisibility();
         updateProgress();
@@ -1328,8 +1333,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         topBar.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
-        TextView backBtn = makeTopAction("←");
-        backBtn.setTextSize(20);
+        TextView backBtn = makeTopIconBtn(GLYPH_BACK, Color.WHITE);
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finish(); }
         });
@@ -1401,35 +1405,31 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         });
         topBar.addView(atmosBadgeTv);
 
-        pipBtn = makeTopAction("⧉");
-        pipBtn.setTextSize(16);
+        pipBtn = makeTopIconBtn(GLYPH_PIP, Color.WHITE);
         pipBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { enterVideoPipMode(); }
         });
         topBar.addView(pipBtn);
 
-        topFavBtn = makeTopAction("☆");
-        topFavBtn.setTextSize(18);
+        topFavBtn = makeTopIconBtn(GLYPH_STAR_OUTLINE, Color.WHITE);
         topFavBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { toggleCurrentFavourite(); }
         });
         topBar.addView(topFavBtn);
 
-        sleepBtn = makeTopAction("⏱");
-        sleepBtn.setSingleLine(true);
+        sleepBtn = makeTopIconBtn(GLYPH_SLEEP, Color.WHITE);
         sleepBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showSleepTimerDialog(); }
         });
         topBar.addView(sleepBtn);
 
-        TextView queueBtn = makeTopAction("☰");
+        TextView queueBtn = makeTopIconBtn(GLYPH_QUEUE, Color.WHITE);
         queueBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showQueueOverlay(); }
         });
         topBar.addView(queueBtn);
 
-        moreTopBtn = makeTopAction("⋮");
-        moreTopBtn.setTextSize(20);
+        moreTopBtn = makeTopIconBtn(GLYPH_MORE, Color.WHITE);
         moreTopBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showPlayerMoreMenu(v); }
         });
@@ -1490,14 +1490,14 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         centerControls.setLayoutParams(ccLp);
 
-        TextView vPrevBtn = makeCircleBtn("⏮", 46, 17);
+        TextView vPrevBtn = makeCircleIconBtn(GLYPH_PREV, 48, false);
         vPrevBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { playPrev(); }
         });
         centerControls.addView(vPrevBtn);
 
         int step = settings.getSeekStepSec();
-        rwBtn = makeCircleBtn("⟲" + step, 48, 12);
+        rwBtn = makeSkipCircleBtn(GLYPH_REW10, "-" + step + "s", 52);
         LinearLayout.LayoutParams rwLp = (LinearLayout.LayoutParams) rwBtn.getLayoutParams();
         rwLp.leftMargin = UiHelper.dp(this, 12);
         rwBtn.setLayoutParams(rwLp);
@@ -1506,9 +1506,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         });
         centerControls.addView(rwBtn);
 
-        playPauseCenterBtn = makeCircleBtn("❚❚", 66, 22);
-        playPauseCenterBtn.setBackground(UiHelper.borderedRectPx(
-                this, Color.argb(200, 14, 20, 34), UiHelper.ACCENT, 2, 33));
+        playPauseCenterBtn = makeCircleIconBtn(GLYPH_PAUSE, 68, true);
         LinearLayout.LayoutParams ppLp = (LinearLayout.LayoutParams) playPauseCenterBtn.getLayoutParams();
         ppLp.leftMargin = UiHelper.dp(this, 16);
         ppLp.rightMargin = UiHelper.dp(this, 16);
@@ -1518,7 +1516,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         });
         centerControls.addView(playPauseCenterBtn);
 
-        ffBtn = makeCircleBtn(step + "⟳", 48, 12);
+        ffBtn = makeSkipCircleBtn(GLYPH_FWD10, "+" + step + "s", 52);
         LinearLayout.LayoutParams ffLp = (LinearLayout.LayoutParams) ffBtn.getLayoutParams();
         ffLp.rightMargin = UiHelper.dp(this, 12);
         ffBtn.setLayoutParams(ffLp);
@@ -1527,7 +1525,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         });
         centerControls.addView(ffBtn);
 
-        TextView vNextBtn = makeCircleBtn("⏭", 46, 17);
+        TextView vNextBtn = makeCircleIconBtn(GLYPH_NEXT, 48, false);
         vNextBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { playNext(true); }
         });
@@ -1720,37 +1718,37 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         brLp.topMargin = UiHelper.dp(this, 8);
         btnRow.setLayoutParams(brLp);
 
-        TextView lockActionBtn = makeBottomAction("🔒 Lock");
+        TextView lockActionBtn = makePremiumBottomAction(GLYPH_LOCK, "Lock");
         lockActionBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setScreenLocked(true); }
         });
         btnRow.addView(lockActionBtn);
 
-        TextView rotateActionBtn = makeBottomAction("⟳ Rotate");
+        TextView rotateActionBtn = makePremiumBottomAction(GLYPH_ROTATE, "Rotate");
         rotateActionBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { cycleOrientation(); }
         });
         btnRow.addView(rotateActionBtn);
 
-        audioTrackBtn = makeBottomAction("♪ Audio");
+        audioTrackBtn = makePremiumBottomAction(GLYPH_AUDIO, "Audio");
         audioTrackBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showAudioAndSubtitleDialog(); }
         });
         btnRow.addView(audioTrackBtn);
 
-        subBtn = makeBottomAction("💬 CC");
+        subBtn = makePremiumBottomAction(GLYPH_SUB, "CC");
         subBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showSubtitleTrackDialog(); }
         });
         btnRow.addView(subBtn);
 
-        speedBtn = makeBottomAction("⚡ " + SPEEDS[speedIndex] + "x");
+        speedBtn = makePremiumBottomAction(GLYPH_SPEED, SPEEDS[speedIndex] + "x");
         speedBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showVideoSpeedSheet(); }
         });
         btnRow.addView(speedBtn);
 
-        enhanceBtn = makeBottomAction("✨ HD");
+        enhanceBtn = makePremiumBottomAction(GLYPH_ENHANCE, "HD");
         enhanceBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showVideoEnhanceOverlay(); }
         });
@@ -1871,7 +1869,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             menu.getMenu().add(0, 13, 2, "🎛  Mood, Speed & Pitch");
             menu.getMenu().add(0, 14, 3, "🎤  Lyrics & Codec Info");
             menu.getMenu().add(0, 15, 4, "🌊  Switch Visualizer Style");
-            menu.getMenu().add(0, 21, 5, spatial8dEnabled ? "🌌  8D Spatial Orbit (ON)" : "🌌  8D Spatial Orbit");
+            menu.getMenu().add(0, 21, 5, settings.isSpatial8dEnabled() ? "🌌  8D Spatial Orbit (ON)" : "🌌  8D Spatial Orbit");
         }
         String favLabel = isCurrentFav() ? "★  Remove from Favourite" : "☆  Add to Favourite";
         menu.getMenu().add(0, 16, 7, favLabel);
@@ -2280,31 +2278,25 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     }
 
     private void toggle8dOrbit() {
-        spatial8dEnabled = !spatial8dEnabled;
-        if (!spatial8dEnabled) {
+        boolean next = !settings.isSpatial8dEnabled();
+        settings.setSpatial8dEnabled(next);
+        spatial8dEnabled = next;
+        MusicPlaybackService svc = MusicPlaybackService.getInstance();
+        if (svc != null && isServiceAudioActive()) {
+            svc.setSpatial8dEnabled(next);
+        } else {
             DolbyAudioEngine eng = activeAtmosEngine();
-            eng.setSpatialPan(1.0f, 1.0f);
+            eng.setSpatial8dMode(next);
+            if (!next) eng.setSpatialPan(1.0f, 1.0f);
             UniversalPlayer mp = activePlayer();
             if (mp != null) eng.applySpeakerBalance(mp);
-        } else {
-            handler.removeCallbacks(eqVisRunnable);
-        if (spatial8dEnabled) {
-            spatial8dEnabled = false;
-            activeAtmosEngine().setSpatialPan(1.0f, 1.0f);
-            UniversalPlayer curP = activePlayer();
-            if (curP != null) activeAtmosEngine().applySpeakerBalance(curP);
-            if (spatial8dBtn != null) {
-                spatial8dBtn.setText("🌌 8D Orbit");
-                spatial8dBtn.setTextColor(Color.WHITE);
+            if (next) {
+                handler.removeCallbacks(eqVisRunnable);
+                handler.post(eqVisRunnable);
             }
         }
-            handler.post(eqVisRunnable);
-        }
-        if (spatial8dBtn != null) {
-            spatial8dBtn.setText(spatial8dEnabled ? "🌌 8D ON" : "🌌 8D Orbit");
-            spatial8dBtn.setTextColor(spatial8dEnabled ? Color.parseColor("#38BDF8") : Color.WHITE);
-        }
-        showHud(spatial8dEnabled ? "🌌 8D Spatial Orbit Active (360° Headstage)" : "🌌 8D Spatial Orbit Off");
+        refreshHeaderState();
+        showHud(next ? "🌌 8D Spatial Orbit Active (360° Headstage)" : "🌌 8D Spatial Orbit Off");
     }
 
     private void openLyricsPicker() {
@@ -2400,6 +2392,117 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             abLoopEndMs = -1;
             showHud("🔁 A-B Loop Cleared");
         }
+    }
+
+    private static final int GLYPH_BACK = 1;
+    private static final int GLYPH_PIP = 2;
+    private static final int GLYPH_STAR_OUTLINE = 3;
+    private static final int GLYPH_STAR_FILLED = 4;
+    private static final int GLYPH_SLEEP = 5;
+    private static final int GLYPH_QUEUE = 6;
+    private static final int GLYPH_MORE = 7;
+    private static final int GLYPH_PREV = 8;
+    private static final int GLYPH_NEXT = 9;
+    private static final int GLYPH_REW10 = 10;
+    private static final int GLYPH_FWD10 = 11;
+    private static final int GLYPH_PLAY = 12;
+    private static final int GLYPH_PAUSE = 13;
+    private static final int GLYPH_LOCK = 14;
+    private static final int GLYPH_ROTATE = 15;
+    private static final int GLYPH_AUDIO = 16;
+    private static final int GLYPH_SUB = 17;
+    private static final int GLYPH_SPEED = 18;
+    private static final int GLYPH_ENHANCE = 19;
+
+    private TextView makeTopIconBtn(int glyph, int tintColor) {
+        TextView tv = new TextView(this);
+        tv.setGravity(Gravity.CENTER);
+        int sz = UiHelper.dp(this, 34);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(sz, sz);
+        lp.leftMargin = UiHelper.dp(this, 4);
+        tv.setLayoutParams(lp);
+        tv.setBackground(UiHelper.borderedRectPx(
+                this, Color.argb(135, 18, 26, 46), Color.argb(95, 255, 255, 255), 1, 11));
+        setButtonGlyph(tv, glyph, 18, tintColor);
+        return tv;
+    }
+
+    private TextView makeCircleIconBtn(int glyph, int sizeDp, boolean primaryOrb) {
+        TextView tv = new TextView(this);
+        tv.setGravity(Gravity.CENTER);
+        tv.setLayoutParams(new LinearLayout.LayoutParams(
+                UiHelper.dp(this, sizeDp), UiHelper.dp(this, sizeDp)));
+        if (primaryOrb) {
+            GradientDrawable orb = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    new int[]{UiHelper.ACCENT, Color.parseColor("#6366F1")});
+            orb.setCornerRadius(UiHelper.dp(this, sizeDp / 2));
+            orb.setStroke(UiHelper.dp(this, 2), Color.argb(185, 255, 255, 255));
+            tv.setBackground(orb);
+            tv.setElevation(UiHelper.dp(this, 8));
+            setButtonGlyph(tv, glyph, 26, Color.BLACK);
+        } else {
+            tv.setBackground(UiHelper.borderedRectPx(
+                    this, Color.argb(175, 16, 22, 38), Color.argb(115, 255, 255, 255), 1, sizeDp / 2));
+            tv.setElevation(UiHelper.dp(this, 4));
+            setButtonGlyph(tv, glyph, 22, Color.WHITE);
+        }
+        return tv;
+    }
+
+    private TextView makeSkipCircleBtn(int glyph, String label, int sizeDp) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(9.5f);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setGravity(Gravity.CENTER);
+        tv.setCompoundDrawablePadding(UiHelper.dp(this, 1));
+        tv.setPadding(0, UiHelper.dp(this, 5), 0, UiHelper.dp(this, 5));
+        tv.setBackground(UiHelper.borderedRectPx(
+                this, Color.argb(175, 16, 22, 38), Color.argb(110, 255, 255, 255), 1, sizeDp / 2));
+        tv.setLayoutParams(new LinearLayout.LayoutParams(
+                UiHelper.dp(this, sizeDp), UiHelper.dp(this, sizeDp)));
+        Drawable g = new PlayerGlyphDrawable(this, glyph, 16, Color.WHITE);
+        g.setBounds(0, 0, g.getIntrinsicWidth(), g.getIntrinsicHeight());
+        tv.setCompoundDrawables(null, g, null, null);
+        return tv;
+    }
+
+    private TextView makePremiumBottomAction(int glyph, String label) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(10.5f);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setSingleLine(true);
+        tv.setGravity(Gravity.CENTER);
+        tv.setCompoundDrawablePadding(UiHelper.dp(this, 3));
+        tv.setPadding(UiHelper.dp(this, 2), UiHelper.dp(this, 6),
+                UiHelper.dp(this, 2), UiHelper.dp(this, 6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.leftMargin = UiHelper.dp(this, 3);
+        lp.rightMargin = UiHelper.dp(this, 3);
+        tv.setLayoutParams(lp);
+        tv.setBackground(UiHelper.borderedRectPx(
+                this, Color.argb(125, 18, 25, 44), Color.argb(72, 255, 255, 255), 1, 12));
+        Drawable g = new PlayerGlyphDrawable(this, glyph, 17, Color.WHITE);
+        g.setBounds(0, 0, g.getIntrinsicWidth(), g.getIntrinsicHeight());
+        tv.setCompoundDrawables(null, g, null, null);
+        return tv;
+    }
+
+    private void setButtonGlyph(TextView tv, int glyph, int sizeDp, int tintColor) {
+        if (tv == null) return;
+        Drawable g = new PlayerGlyphDrawable(this, glyph, sizeDp, tintColor);
+        g.setBounds(0, 0, g.getIntrinsicWidth(), g.getIntrinsicHeight());
+        tv.setCompoundDrawables(g, null, null, null);
+        int pad = Math.max(0, (UiHelper.dp(this, 34) - g.getIntrinsicWidth()) / 2);
+        if (tv.getLayoutParams() != null && tv.getLayoutParams().width > 0) {
+            pad = Math.max(0, (tv.getLayoutParams().width - g.getIntrinsicWidth()) / 2);
+        }
+        tv.setPadding(pad, 0, pad, 0);
     }
 
     private TextView makeTopAction(String text) {
@@ -2548,7 +2651,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                     float spd = Math.round((0.25f + progress / 100f) * 20f) / 20f;
                     hdr.setText(String.format(Locale.US, "⚡ Playback Speed: %.2fx", spd));
                     applyDirectSpeedPitch(spd, currentPitch);
-                    if (speedBtn != null) speedBtn.setText(String.format(Locale.US, "⚡ %.2fx", spd));
+                    if (speedBtn != null) speedBtn.setText(String.format(Locale.US, "%.2fx", spd));
                 }
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {}
@@ -2579,7 +2682,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                     bar.setProgress(Math.round((q - 0.25f) * 100f));
                     hdr.setText("⚡ Playback Speed: " + q + "x");
                     applyDirectSpeedPitch(q, currentPitch);
-                    if (speedBtn != null) speedBtn.setText("⚡ " + q + "x");
+                    if (speedBtn != null) speedBtn.setText(q + "x");
                     showHud("Speed " + q + "x");
                 }
             });
@@ -2874,8 +2977,19 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                 : UiHelper.borderedRectPx(this, Color.parseColor("#1D2436"), UiHelper.BORDER_SUBTLE, 1, 14));
 
         int step = settings.getSeekStepSec();
-        rwBtn.setText("⟲" + step);
-        ffBtn.setText(step + "⟳");
+        rwBtn.setText("-" + step + "s");
+        ffBtn.setText("+" + step + "s");
+        boolean is8d = settings.isSpatial8dEnabled();
+        spatial8dEnabled = is8d;
+        if (spatial8dBtn != null) {
+            spatial8dBtn.setText(is8d ? "🌌 8D ON" : "🌌 8D Orbit");
+            spatial8dBtn.setTextColor(is8d
+                    ? (UiHelper.isLightTheme(this) ? Color.WHITE : UiHelper.BG_DARK)
+                    : Color.WHITE);
+            spatial8dBtn.setBackground(is8d
+                    ? UiHelper.roundRectPx(this, UiHelper.ACCENT, 16)
+                    : UiHelper.borderedRectPx(this, Color.argb(175, 16, 22, 38), Color.argb(75, 148, 163, 184), 1, 16));
+        }
         boolean shufOn = settings.isShuffle();
         shuffleBtn.setText("🔀");
         shuffleBtn.setTextColor(shufOn ? UiHelper.ACCENT : Color.parseColor("#94A3B8"));
@@ -2891,8 +3005,12 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                 : UiHelper.borderedRectPx(this, Color.argb(160, 20, 25, 38), UiHelper.BORDER_SUBTLE, 1, 21));
         if (enhanceBtn != null) {
             String enh = settings.getVideoEnhancePreset();
-            enhanceBtn.setText(SettingsStore.ENH_STANDARD.equals(enh) ? "✨ HD" : "✨ " + enh);
-            enhanceBtn.setTextColor(SettingsStore.ENH_STANDARD.equals(enh) ? Color.WHITE : UiHelper.ACCENT);
+            enhanceBtn.setText(SettingsStore.ENH_STANDARD.equals(enh) ? "HD" : enh);
+            int col = SettingsStore.ENH_STANDARD.equals(enh) ? Color.WHITE : UiHelper.ACCENT;
+            enhanceBtn.setTextColor(col);
+            Drawable g = new PlayerGlyphDrawable(this, GLYPH_ENHANCE, 17, col);
+            g.setBounds(0, 0, g.getIntrinsicWidth(), g.getIntrinsicHeight());
+            enhanceBtn.setCompoundDrawables(null, g, null, null);
         }
         clockBatteryTv.setVisibility(settings.isShowClockBattery() ? View.VISIBLE : View.GONE);
         if (music3dBtn != null) {
@@ -3004,8 +3122,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             musicFavBtn.setTextColor(fav ? UiHelper.AMBER : Color.WHITE);
         }
         if (topFavBtn != null) {
-            topFavBtn.setText(fav ? "★" : "☆");
-            topFavBtn.setTextColor(fav ? UiHelper.AMBER : Color.WHITE);
+            setButtonGlyph(topFavBtn, fav ? GLYPH_STAR_FILLED : GLYPH_STAR_OUTLINE, 18,
+                    fav ? UiHelper.AMBER : Color.WHITE);
         }
     }
 
@@ -3417,7 +3535,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             UniversalPlayer mp = activePlayer();
             playing = activePrepared() && mp != null && mp.isPlaying();
         } catch (Exception ignored) {}
-        playPauseCenterBtn.setText(playing ? "❚❚" : "▶");
+        setButtonGlyph(playPauseCenterBtn, playing ? GLYPH_PAUSE : GLYPH_PLAY, 26, Color.BLACK);
         if (musicPlayPauseBtn != null) {
             musicPlayPauseBtn.setText(playing ? "❚❚" : "▶");
         }
@@ -3431,16 +3549,6 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
 
         handler.removeCallbacks(progressRunnable);
         handler.removeCallbacks(eqVisRunnable);
-        if (spatial8dEnabled) {
-            spatial8dEnabled = false;
-            activeAtmosEngine().setSpatialPan(1.0f, 1.0f);
-            UniversalPlayer curP = activePlayer();
-            if (curP != null) activeAtmosEngine().applySpeakerBalance(curP);
-            if (spatial8dBtn != null) {
-                spatial8dBtn.setText("🌌 8D Orbit");
-                spatial8dBtn.setTextColor(Color.WHITE);
-            }
-        }
         if (isForeground && playing) {
             handler.post(progressRunnable);
             if (isCurrentAudio()) {
@@ -3469,20 +3577,22 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private void updateSleepBtnLabel() {
         if (sleepBtn == null) return;
         if (stopAfterCurrentTrack) {
-            sleepBtn.setText("⏱End");
-            sleepBtn.setTextSize(11);
+            sleepBtn.setCompoundDrawables(null, null, null, null);
+            sleepBtn.setPadding(0, 0, 0, 0);
+            sleepBtn.setText("End");
+            sleepBtn.setTextSize(10);
             sleepBtn.setTextColor(UiHelper.ACCENT);
             sleepBtn.setTypeface(null, Typeface.BOLD);
         } else if (sleepMinutes > 0) {
-            sleepBtn.setText("⏱" + sleepMinutes + "m");
-            sleepBtn.setTextSize(12);
+            sleepBtn.setCompoundDrawables(null, null, null, null);
+            sleepBtn.setPadding(0, 0, 0, 0);
+            sleepBtn.setText(sleepMinutes + "m");
+            sleepBtn.setTextSize(10.5f);
             sleepBtn.setTextColor(UiHelper.ACCENT);
             sleepBtn.setTypeface(null, Typeface.BOLD);
         } else {
-            sleepBtn.setText("⏱");
-            sleepBtn.setTextSize(17);
-            sleepBtn.setTextColor(Color.WHITE);
-            sleepBtn.setTypeface(null, Typeface.NORMAL);
+            sleepBtn.setText("");
+            setButtonGlyph(sleepBtn, GLYPH_SLEEP, 18, Color.WHITE);
         }
     }
 
@@ -3577,7 +3687,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
 
     private void applySpeed() {
         applyDirectSpeedPitch(SPEEDS[speedIndex], currentPitch);
-        if (speedBtn != null) speedBtn.setText("⚡ " + SPEEDS[speedIndex] + "x");
+        if (speedBtn != null) speedBtn.setText(SPEEDS[speedIndex] + "x");
     }
 
     private void applyDirectSpeedPitch(float spd, float pch) {
@@ -4258,15 +4368,11 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         isForeground = false;
         handler.removeCallbacks(progressRunnable);
         handler.removeCallbacks(eqVisRunnable);
-        if (spatial8dEnabled) {
-            spatial8dEnabled = false;
+        if (!isServiceAudioActive()) {
+            activeAtmosEngine().setSpatial8dMode(false);
             activeAtmosEngine().setSpatialPan(1.0f, 1.0f);
             UniversalPlayer curP = activePlayer();
             if (curP != null) activeAtmosEngine().applySpeakerBalance(curP);
-            if (spatial8dBtn != null) {
-                spatial8dBtn.setText("🌌 8D Orbit");
-                spatial8dBtn.setTextColor(Color.WHITE);
-            }
         }
         handler.removeCallbacks(hideControlsRunnable);
         handler.removeCallbacks(hideHudRunnable);
@@ -5038,6 +5144,193 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
 
             if (playing && isAttachedToWindow() && getVisibility() == View.VISIBLE) {
                 postInvalidateDelayed(33);
+            }
+        }
+    }
+
+    /** Glossy custom vector drawable for crisp flagship video player icons. */
+    private static final class PlayerGlyphDrawable extends Drawable {
+        private final int type;
+        private final int sizePx;
+        private final float d;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final RectF rf = new RectF();
+
+        PlayerGlyphDrawable(Context ctx, int type, int sizeDp, int color) {
+            this.type = type;
+            this.d = ctx.getResources().getDisplayMetrics().density;
+            this.sizePx = Math.round(sizeDp * d);
+            paint.setColor(color);
+            paint.setStyle(Paint.Style.FILL);
+            stroke.setColor(color);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeCap(Paint.Cap.ROUND);
+            stroke.setStrokeJoin(Paint.Join.ROUND);
+            stroke.setStrokeWidth(Math.max(1.8f, sizeDp * d * 0.11f));
+        }
+
+        @Override public int getIntrinsicWidth() { return sizePx; }
+        @Override public int getIntrinsicHeight() { return sizePx; }
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); stroke.setAlpha(alpha); }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) {
+            paint.setColorFilter(cf);
+            stroke.setColorFilter(cf);
+        }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+
+        @Override
+        public void draw(Canvas canvas) {
+            int w = getBounds().width() > 0 ? getBounds().width() : sizePx;
+            int h = getBounds().height() > 0 ? getBounds().height() : sizePx;
+            float cx = w * 0.5f, cy = h * 0.5f;
+            float u = Math.min(w, h) * 0.42f;
+
+            switch (type) {
+                case GLYPH_BACK:
+                    path.reset();
+                    path.moveTo(cx + u * 0.25f, cy - u * 0.72f);
+                    path.lineTo(cx - u * 0.48f, cy);
+                    path.lineTo(cx + u * 0.25f, cy + u * 0.72f);
+                    canvas.drawPath(path, stroke);
+                    canvas.drawLine(cx - u * 0.42f, cy, cx + u * 0.72f, cy, stroke);
+                    break;
+                case GLYPH_PIP:
+                    rf.set(cx - u * 0.85f, cy - u * 0.65f, cx + u * 0.85f, cy + u * 0.65f);
+                    canvas.drawRoundRect(rf, u * 0.22f, u * 0.22f, stroke);
+                    rf.set(cx + u * 0.02f, cy + u * 0.02f, cx + u * 0.66f, cy + u * 0.48f);
+                    canvas.drawRoundRect(rf, u * 0.12f, u * 0.12f, paint);
+                    break;
+                case GLYPH_STAR_OUTLINE:
+                case GLYPH_STAR_FILLED:
+                    path.reset();
+                    for (int i = 0; i < 10; i++) {
+                        double a = Math.toRadians(-90 + i * 36);
+                        float r = (i % 2 == 0) ? u * 0.88f : u * 0.38f;
+                        float px = cx + (float) Math.cos(a) * r;
+                        float py = cy + (float) Math.sin(a) * r;
+                        if (i == 0) path.moveTo(px, py); else path.lineTo(px, py);
+                    }
+                    path.close();
+                    canvas.drawPath(path, type == GLYPH_STAR_FILLED ? paint : stroke);
+                    break;
+                case GLYPH_SLEEP:
+                    rf.set(cx - u * 0.78f, cy - u * 0.78f, cx + u * 0.78f, cy + u * 0.78f);
+                    canvas.drawArc(rf, 45f, 220f, false, stroke);
+                    canvas.drawCircle(cx + u * 0.42f, cy - u * 0.42f, u * 0.14f, paint);
+                    break;
+                case GLYPH_QUEUE:
+                    for (int k = -1; k <= 1; k++) {
+                        float yy = cy + k * u * 0.48f;
+                        canvas.drawLine(cx - u * 0.72f, yy, cx + (k == 1 ? u * 0.32f : u * 0.72f), yy, stroke);
+                    }
+                    break;
+                case GLYPH_MORE:
+                    float dr = Math.max(2f, u * 0.17f);
+                    canvas.drawCircle(cx, cy - u * 0.56f, dr, paint);
+                    canvas.drawCircle(cx, cy, dr, paint);
+                    canvas.drawCircle(cx, cy + u * 0.56f, dr, paint);
+                    break;
+                case GLYPH_PREV:
+                    canvas.drawLine(cx - u * 0.55f, cy - u * 0.55f, cx - u * 0.55f, cy + u * 0.55f, stroke);
+                    path.reset();
+                    path.moveTo(cx + u * 0.55f, cy - u * 0.58f);
+                    path.lineTo(cx - u * 0.25f, cy);
+                    path.lineTo(cx + u * 0.55f, cy + u * 0.58f);
+                    path.close();
+                    canvas.drawPath(path, paint);
+                    break;
+                case GLYPH_NEXT:
+                    canvas.drawLine(cx + u * 0.55f, cy - u * 0.55f, cx + u * 0.55f, cy + u * 0.55f, stroke);
+                    path.reset();
+                    path.moveTo(cx - u * 0.55f, cy - u * 0.58f);
+                    path.lineTo(cx + u * 0.25f, cy);
+                    path.lineTo(cx - u * 0.55f, cy + u * 0.58f);
+                    path.close();
+                    canvas.drawPath(path, paint);
+                    break;
+                case GLYPH_REW10:
+                    rf.set(cx - u * 0.72f, cy - u * 0.72f, cx + u * 0.72f, cy + u * 0.72f);
+                    canvas.drawArc(rf, -50f, 250f, false, stroke);
+                    path.reset();
+                    path.moveTo(cx - u * 0.22f, cy - u * 0.92f);
+                    path.lineTo(cx - u * 0.62f, cy - u * 0.52f);
+                    path.lineTo(cx - u * 0.14f, cy - u * 0.38f);
+                    path.close();
+                    canvas.drawPath(path, paint);
+                    break;
+                case GLYPH_FWD10:
+                    rf.set(cx - u * 0.72f, cy - u * 0.72f, cx + u * 0.72f, cy + u * 0.72f);
+                    canvas.drawArc(rf, 230f, -250f, false, stroke);
+                    path.reset();
+                    path.moveTo(cx + u * 0.22f, cy - u * 0.92f);
+                    path.lineTo(cx + u * 0.62f, cy - u * 0.52f);
+                    path.lineTo(cx + u * 0.14f, cy - u * 0.38f);
+                    path.close();
+                    canvas.drawPath(path, paint);
+                    break;
+                case GLYPH_PLAY:
+                    path.reset();
+                    path.moveTo(cx - u * 0.42f, cy - u * 0.68f);
+                    path.lineTo(cx + u * 0.68f, cy);
+                    path.lineTo(cx - u * 0.42f, cy + u * 0.68f);
+                    path.close();
+                    canvas.drawPath(path, paint);
+                    break;
+                case GLYPH_PAUSE:
+                    rf.set(cx - u * 0.52f, cy - u * 0.62f, cx - u * 0.14f, cy + u * 0.62f);
+                    canvas.drawRoundRect(rf, u * 0.14f, u * 0.14f, paint);
+                    rf.set(cx + u * 0.14f, cy - u * 0.62f, cx + u * 0.52f, cy + u * 0.62f);
+                    canvas.drawRoundRect(rf, u * 0.14f, u * 0.14f, paint);
+                    break;
+                case GLYPH_LOCK:
+                    rf.set(cx - u * 0.42f, cy - u * 0.85f, cx + u * 0.42f, cy - u * 0.05f);
+                    canvas.drawArc(rf, 180f, 180f, false, stroke);
+                    rf.set(cx - u * 0.64f, cy - u * 0.20f, cx + u * 0.64f, cy + u * 0.75f);
+                    canvas.drawRoundRect(rf, u * 0.20f, u * 0.20f, stroke);
+                    canvas.drawCircle(cx, cy + u * 0.28f, u * 0.13f, paint);
+                    break;
+                case GLYPH_ROTATE:
+                    rf.set(cx - u * 0.76f, cy - u * 0.76f, cx + u * 0.76f, cy + u * 0.76f);
+                    canvas.drawArc(rf, -40f, 250f, false, stroke);
+                    path.reset();
+                    path.moveTo(cx + u * 0.78f, cy - u * 0.78f);
+                    path.lineTo(cx + u * 0.78f, cy - u * 0.25f);
+                    path.lineTo(cx + u * 0.25f, cy - u * 0.35f);
+                    path.close();
+                    canvas.drawPath(path, paint);
+                    break;
+                case GLYPH_AUDIO:
+                    float[] heights = {0.42f, 0.86f, 0.56f, 0.92f, 0.38f};
+                    for (int k = 0; k < 5; k++) {
+                        float bx = cx + (k - 2) * u * 0.36f;
+                        float hh = u * heights[k];
+                        canvas.drawLine(bx, cy - hh * 0.7f, bx, cy + hh * 0.7f, stroke);
+                    }
+                    break;
+                case GLYPH_SUB:
+                    rf.set(cx - u * 0.85f, cy - u * 0.58f, cx + u * 0.85f, cy + u * 0.58f);
+                    canvas.drawRoundRect(rf, u * 0.22f, u * 0.22f, stroke);
+                    canvas.drawLine(cx - u * 0.45f, cy + u * 0.12f, cx + u * 0.10f, cy + u * 0.12f, stroke);
+                    canvas.drawLine(cx + u * 0.30f, cy + u * 0.12f, cx + u * 0.50f, cy + u * 0.12f, stroke);
+                    break;
+                case GLYPH_SPEED:
+                    rf.set(cx - u * 0.82f, cy - u * 0.55f, cx + u * 0.82f, cy + u * 0.95f);
+                    canvas.drawArc(rf, 190f, 160f, false, stroke);
+                    canvas.drawLine(cx, cy + u * 0.28f, cx + u * 0.46f, cy - u * 0.26f, stroke);
+                    canvas.drawCircle(cx, cy + u * 0.28f, u * 0.14f, paint);
+                    break;
+                case GLYPH_ENHANCE:
+                    path.reset();
+                    path.moveTo(cx, cy - u * 0.86f);
+                    path.quadTo(cx, cy, cx + u * 0.86f, cy);
+                    path.quadTo(cx, cy, cx, cy + u * 0.86f);
+                    path.quadTo(cx, cy, cx - u * 0.86f, cy);
+                    path.quadTo(cx, cy, cx, cy - u * 0.86f);
+                    path.close();
+                    canvas.drawPath(path, paint);
+                    break;
             }
         }
     }

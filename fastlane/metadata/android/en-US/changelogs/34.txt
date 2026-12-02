@@ -1,0 +1,7 @@
+iPlay v8.1 — Indian IPTV Tab, Vector Video Icons & Fixed 8D Orbit
+
+- Added dedicated 3D IPTV bottom tab strictly between Playlists & All, pre-seeded with GitHub's iptv-org Indian channels M3U and category filters
+- Added 1-tap ★ Favourite starring in IPTV tab — starred channels always pin directly at the very top of the IPTV list
+- Added full IPTV Source URL management inside Settings: Edit/Replace URL(s), Update channels live from GitHub/custom M3U link, Delete URL & channels cleanly, or Restore Default Indian IPTV anytime
+- Fixed 8D Spatial Orbit across MusicPlaybackService, DolbyAudioEngine (per-channel L/R panning + anti-bleed separation), and SettingsStore persistence
+- Upgraded all Video Player HUD icons (Top bar, Center Transport Orb, Skip buttons, Bottom Action tiles) to glossy custom-drawn vector graphics
