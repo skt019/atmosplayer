@@ -743,9 +743,15 @@ public class UniversalPlayer {
             float btScale = isBt ? (btTune ? 0.85f : 0.72f) : 1.0f;
 
             String prof = eng.getProfile();
-            float bassDb = (eng.getBassStrength() / 1000f) * 6.5f * btScale;
-            float midDb = (eng.getDialogueBoost() / 1000f) * 4.5f * btScale;
+            float lfeScale = eng.getEffectiveLfeScale();
+            float centerScale = eng.getEffectiveCenterScale();
+            float surroundScale = eng.getEffectiveSurroundScale();
+            float bassDb = (eng.getBassStrength() / 1000f) * 6.5f * btScale * lfeScale;
+            float midDb = (eng.getDialogueBoost() / 1000f) * 4.5f * btScale * (0.25f + 0.75f * centerScale);
             float highDb = (eng.getCrystalClarity() / 1000f) * 5.0f * btScale;
+            float lfeDeltaDb = (lfeScale - 0.75f) * 8.0f * btScale;
+            float centerDeltaDb = (centerScale - 0.75f) * 7.2f * btScale;
+            float surroundAirDeltaDb = (surroundScale - 0.75f) * 5.4f * btScale;
             boolean night = eng.isNightMode();
             int volBoost = eng.getVolumeBoostPct();
             float preampDb = Math.max(-4f, Math.min(8f, (volBoost - 100) * 0.14f + (night ? 3.5f : 0f)));
@@ -767,6 +773,9 @@ public class UniversalPlayer {
                 } else {
                     db = 3.2f * btScale + highDb * 0.65f;
                 }
+                if (hz <= 180f) db += lfeDeltaDb;
+                else if (hz >= 450f && hz <= 3500f) db += centerDeltaDb;
+                else if (hz > 3500f) db += surroundAirDeltaDb;
                 if (night) {
                     if (hz <= 180f) db -= 3.2f;
                     else if (hz >= 600f && hz <= 3500f) db += 2.2f;
@@ -923,6 +932,33 @@ public class UniversalPlayer {
         if (usingVlc && vlcMp != null) {
             try { vlcMp.setVolume(this.softwareVolumePct); } catch (Throwable ignored) {}
         }
+    }
+
+    public List<TrackOption> getChapters() {
+        List<TrackOption> out = new ArrayList<>();
+        if (released || !prepared || !usingVlc || vlcMp == null) return out;
+        try {
+            int cur = vlcMp.getChapter();
+            org.videolan.libvlc.MediaPlayer.Chapter[] chaps = vlcMp.getChapters(-1);
+            if (chaps != null) {
+                for (int i = 0; i < chaps.length; i++) {
+                    org.videolan.libvlc.MediaPlayer.Chapter cd = chaps[i];
+                    String nm = (cd != null && cd.name != null && !cd.name.isEmpty())
+                            ? cd.name : ("Chapter " + (i + 1));
+                    out.add(new TrackOption(i, nm + " (" + VideoItem.formatDuration(cd != null ? cd.timeOffset : 0) + ")", "", i == cur));
+                }
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    public boolean jumpToChapter(int idx) {
+        if (released || !prepared || !usingVlc || vlcMp == null || idx < 0) return false;
+        try {
+            vlcMp.setChapter(idx);
+            return true;
+        } catch (Throwable ignored) {}
+        return false;
     }
 
     public String getCompactStreamTag() {

@@ -243,21 +243,43 @@ public class DolbyAudioEngine {
         p.applyDolbyToVlcIfNeeded(this);
     }
 
+    private volatile float spatialPanL = 1.0f;
+    private volatile float spatialPanR = 1.0f;
+
+    public void setSpatialPan(float l, float r) {
+        spatialPanL = Math.max(0f, Math.min(1f, l));
+        spatialPanR = Math.max(0f, Math.min(1f, r));
+    }
+
+    public float getEffectiveLfeScale() {
+        return isAtmos71Enabled() ? (getSpeakerLevel(3) / 100f) : 1.0f;
+    }
+
+    public float getEffectiveCenterScale() {
+        return isAtmos71Enabled() ? (getSpeakerLevel(2) / 100f) : 1.0f;
+    }
+
+    public float getEffectiveSurroundScale() {
+        return isAtmos71Enabled()
+                ? ((getSpeakerLevel(4) + getSpeakerLevel(5) + getSpeakerLevel(6) + getSpeakerLevel(7)) / 400f)
+                : 1.0f;
+    }
+
     private float[] computeSpeakerLrVolume() {
         if (!isAtmosEnabled() || !isAtmos71Enabled()) {
-            return new float[]{1.0f, 1.0f};
+            return new float[]{spatialPanL, spatialPanR};
         }
-        float left = (getSpeakerLevel(0) * 0.55f + getSpeakerLevel(4) * 0.25f + getSpeakerLevel(6) * 0.20f) / 100f;
-        float right = (getSpeakerLevel(1) * 0.55f + getSpeakerLevel(5) * 0.25f + getSpeakerLevel(7) * 0.20f) / 100f;
-        if (Math.abs(left - right) < 0.04f && left > 0.75f && right > 0.75f) {
-            return new float[]{1.0f, 1.0f};
-        }
-        float centerBoost = getSpeakerLevel(2) / 100f * 0.15f;
-        float lVol = Math.max(0.05f, Math.min(1.0f, left + centerBoost));
-        float rVol = Math.max(0.05f, Math.min(1.0f, right + centerBoost));
+        float left = (getSpeakerLevel(0) * 0.54f + getSpeakerLevel(4) * 0.26f + getSpeakerLevel(6) * 0.20f) / 100f;
+        float right = (getSpeakerLevel(1) * 0.54f + getSpeakerLevel(5) * 0.26f + getSpeakerLevel(7) * 0.20f) / 100f;
+        float centerFactor = 0.88f + (getSpeakerLevel(2) / 100f) * 0.12f;
+        float lVol = (float) Math.pow(Math.max(0f, Math.min(1f, left)), 1.40) * centerFactor;
+        float rVol = (float) Math.pow(Math.max(0f, Math.min(1f, right)), 1.40) * centerFactor;
         if (getSpeakerLevel(0) == 0 && getSpeakerLevel(4) == 0 && getSpeakerLevel(6) == 0) lVol = 0f;
         if (getSpeakerLevel(1) == 0 && getSpeakerLevel(5) == 0 && getSpeakerLevel(7) == 0) rVol = 0f;
-        return new float[]{lVol, rVol};
+        return new float[]{
+                Math.max(0f, Math.min(1f, lVol * spatialPanL)),
+                Math.max(0f, Math.min(1f, rVol * spatialPanR))
+        };
     }
 
     public int getReverbIndex() { return prefs.getInt(KEY_REVERB, 0); }
@@ -533,8 +555,9 @@ public class DolbyAudioEngine {
             try {
                 equalizer.setEnabled(enabled);
                 if (enabled) {
-                    int effectiveDialogue = Math.round(dialogue * (0.4f + 0.6f * centerScale));
-                    applyProfileEq(equalizer, profile, effectiveDialogue, clarity, night, isBt, btTune);
+                    int effectiveDialogue = Math.round(dialogue * (0.25f + 0.75f * centerScale));
+                    applyProfileEq(equalizer, profile, effectiveDialogue, clarity, night,
+                            isBt, btTune, atmos71, lfeScale, centerScale, surroundScale);
                 }
             } catch (Throwable ignored) {}
         }
@@ -591,13 +614,18 @@ public class DolbyAudioEngine {
         }
 
         MusicPlaybackService svc = MusicPlaybackService.getInstance();
-        if (svc != null && svc.getAtmosEngine() != this) {
-            svc.refreshDolbyEffects();
+        if (svc != null) {
+            if (svc.getAtmosEngine() != this) {
+                svc.refreshDolbyEffects();
+            } else {
+                svc.reapplySpeakerBalance();
+            }
         }
     }
 
     private void applyProfileEq(Equalizer eq, String profile, int dialogueBoost, int clarity,
-                                boolean night, boolean isBt, boolean btTune) {
+                                boolean night, boolean isBt, boolean btTune,
+                                boolean atmos71, float lfeScale, float centerScale, float surroundScale) {
         short bands = eq.getNumberOfBands();
         short[] range = eq.getBandLevelRange();
         short min = range[0];
@@ -605,13 +633,16 @@ public class DolbyAudioEngine {
         float btScale = isBt ? (btTune ? 0.90f : 0.80f) : 1.0f;
         int midBoost = Math.round((dialogueBoost / 1000f) * 320f * btScale);
         int trebleBoost = Math.round((clarity / 1000f) * 340f * btScale);
+        int lfeDelta = atmos71 ? Math.round((lfeScale - 0.75f) * 840f * btScale) : 0;
+        int centerDelta = atmos71 ? Math.round((centerScale - 0.75f) * 760f * btScale) : 0;
+        int surroundAirDelta = atmos71 ? Math.round((surroundScale - 0.75f) * 560f * btScale) : 0;
 
         for (short b = 0; b < bands; b++) {
+            int centerHz = eq.getCenterFreq(b) / 1000;
             int targetMb;
             if (PROFILE_CUSTOM.equals(profile)) {
                 targetMb = getCustomBandLevel(b);
             } else {
-                int centerHz = eq.getCenterFreq(b) / 1000;
                 if (PROFILE_MOVIE.equals(profile) || PROFILE_CINEMA71.equals(profile)) {
                     boolean c71 = PROFILE_CINEMA71.equals(profile);
                     if (centerHz <= 120) targetMb = Math.round((c71 ? 520 : 420) * btScale);
@@ -634,8 +665,12 @@ public class DolbyAudioEngine {
                     else targetMb = Math.round(400 * btScale) + trebleBoost;
                 }
             }
+            if (atmos71) {
+                if (centerHz <= 180) targetMb += lfeDelta;
+                else if (centerHz >= 450 && centerHz <= 3500) targetMb += centerDelta;
+                else if (centerHz > 3500) targetMb += surroundAirDelta;
+            }
             if (night) {
-                int centerHz = eq.getCenterFreq(b) / 1000;
                 if (centerHz <= 150) targetMb -= 260;
                 else if (centerHz >= 600 && centerHz <= 3500) targetMb += 200;
             }

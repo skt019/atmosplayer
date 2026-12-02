@@ -1,0 +1,6 @@
+iPlay v8.0 — Pro 3D Glass UI & Interactive 7.1 Atmos
+
+- Redesigned 3D Bottom Navigation Icons (Recent, Folders, Music, Playlists, All) inside elevated active glass capsules
+- Upgraded Pro Liquid Glass theme with multi-layer crystal specular rims and diagonal aurora glow
+- Enhanced Dolby Atmos 7.1 Speaker Setup: tap any of the 8 speakers directly in the room to adjust its individual volume, trigger localized speaker test chimes, and experience effective L/R directional balance, subwoofer bass, and vocal center tuning
+- Added 8D Spatial Orbit mode, Network Stream / IPTV URL player, Artists & Albums music filters, external .lrc lyrics picker, Video Chapter jump, and 1-tap Share Media

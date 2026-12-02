@@ -881,6 +881,12 @@ public class MusicPlaybackService extends Service {
         updateNotificationAndSession();
     }
 
+    public void reapplySpeakerBalance() {
+        if (atmosEngine != null && isPrepared && mediaPlayer != null) {
+            atmosEngine.applySpeakerBalance(mediaPlayer);
+        }
+    }
+
     private void updateNotificationAndSession() {
         boolean playing = isPlaying();
         if (mediaSession != null) {

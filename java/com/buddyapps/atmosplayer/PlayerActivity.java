@@ -84,6 +84,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -109,6 +111,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     public static final String EXTRA_RECONNECT_SERVICE = "reconnect_service";
     private static final int REQ_NOTIF_PERM = 4401;
     private static final int REQ_PICK_SUB = 4402;
+    private static final int REQ_PICK_LRC = 4403;
     private static final String ACTION_PIP_CONTROL = "com.buddyapps.atmosplayer.PIP_CONTROL";
     private static final String EXTRA_PIP_CMD = "pip_cmd";
     private static final int PIP_CMD_TOGGLE = 1;
@@ -149,6 +152,9 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private int swipeSeekTargetMs = 0;
     private int swipingVolBoostPct = 100;
     private float vinylAngle = 0f;
+    private boolean spatial8dEnabled = false;
+    private float spatial8dPhase = 0f;
+    private TextView spatial8dBtn;
     private TextView music3dBtn;
     private TextView musicBgPlayBtn;
     private TextView musicAtmosChipTv;
@@ -295,6 +301,14 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             try { playing = mp.isPlaying(); } catch (Exception ignored) {}
             if (!playing) return;
             eqPulsePhase = (eqPulsePhase + 0.28f) % 628.318f;
+            if (spatial8dEnabled) {
+                spatial8dPhase = (spatial8dPhase + 0.065f) % 628.318f;
+                float panL = 0.22f + 0.78f * (0.5f + 0.5f * (float) Math.sin(spatial8dPhase));
+                float panR = 0.22f + 0.78f * (0.5f - 0.5f * (float) Math.sin(spatial8dPhase));
+                DolbyAudioEngine eng = activeAtmosEngine();
+                eng.setSpatialPan(panL, panR);
+                eng.applySpeakerBalance(mp);
+            }
             for (int i = 0; i < eqVisBars.length; i++) {
                 View b = eqVisBars[i];
                 if (b != null) {
@@ -1076,6 +1090,10 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                 showHud("🌊 Visual: " + vNames[nextVis]);
             }
         }));
+        spatial8dBtn = makeKmpChip("🌌 8D Orbit", new View.OnClickListener() {
+            @Override public void onClick(View v) { toggle8dOrbit(); }
+        });
+        musicProRow.addView(spatial8dBtn);
         musicProRow.addView(makeKmpChip("⏱ Sleep", new View.OnClickListener() {
             @Override public void onClick(View v) { showSleepTimerDialog(); }
         }));
@@ -1847,14 +1865,17 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             menu.getMenu().add(0, 6, 7, "🎧  Listen Audio Only");
             menu.getMenu().add(0, 17, 7, "📂  Load Subtitle (.srt/.ass)");
             menu.getMenu().add(0, 18, 7, "🔄  Subtitle & Audio Delay Sync");
+            menu.getMenu().add(0, 19, 7, "📑  Video Chapters");
         } else {
             menu.getMenu().add(0, 7, 1, "🎨  Studio Covers (25)");
             menu.getMenu().add(0, 13, 2, "🎛  Mood, Speed & Pitch");
             menu.getMenu().add(0, 14, 3, "🎤  Lyrics & Codec Info");
             menu.getMenu().add(0, 15, 4, "🌊  Switch Visualizer Style");
+            menu.getMenu().add(0, 21, 5, spatial8dEnabled ? "🌌  8D Spatial Orbit (ON)" : "🌌  8D Spatial Orbit");
         }
         String favLabel = isCurrentFav() ? "★  Remove from Favourite" : "☆  Add to Favourite";
         menu.getMenu().add(0, 16, 7, favLabel);
+        menu.getMenu().add(0, 20, 7, "📤  Share Media");
         String abLabel = abLoopStartMs < 0
                 ? "🔁  A-B Loop (Set Point A)"
                 : (abLoopEndMs < 0 ? "🔁  A-B Loop (Set Point B)" : "🔁  Clear A-B Loop");
@@ -1892,6 +1913,12 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                     openSubtitlePicker();
                 } else if (id == 18) {
                     showSyncDelayDialog();
+                } else if (id == 19) {
+                    showChaptersDialog();
+                } else if (id == 20) {
+                    shareCurrentMedia();
+                } else if (id == 21) {
+                    toggle8dOrbit();
                 }
                 return true;
             }
@@ -2238,13 +2265,101 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         info.append("\n\n--- Lyrics ---\n");
         info.append(lrcText != null && !lrcText.isEmpty()
                 ? lrcText
-                : "No local .lrc lyric file found beside this song.\nPlace a matching .lrc file with the same filename to display synced lyrics.");
+                : "No local .lrc lyric file found beside this song.\nTap 'Load .lrc File' below to browse lyrics from phone.");
 
         new AlertDialog.Builder(this)
                 .setTitle("🎤 Lyrics & Audio Specs")
                 .setMessage(info.toString())
+                .setNeutralButton("Load .lrc File", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        openLyricsPicker();
+                    }
+                })
                 .setPositiveButton("Close", null)
                 .show();
+    }
+
+    private void toggle8dOrbit() {
+        spatial8dEnabled = !spatial8dEnabled;
+        if (!spatial8dEnabled) {
+            DolbyAudioEngine eng = activeAtmosEngine();
+            eng.setSpatialPan(1.0f, 1.0f);
+            UniversalPlayer mp = activePlayer();
+            if (mp != null) eng.applySpeakerBalance(mp);
+        } else {
+            handler.removeCallbacks(eqVisRunnable);
+        if (spatial8dEnabled) {
+            spatial8dEnabled = false;
+            activeAtmosEngine().setSpatialPan(1.0f, 1.0f);
+            UniversalPlayer curP = activePlayer();
+            if (curP != null) activeAtmosEngine().applySpeakerBalance(curP);
+            if (spatial8dBtn != null) {
+                spatial8dBtn.setText("🌌 8D Orbit");
+                spatial8dBtn.setTextColor(Color.WHITE);
+            }
+        }
+            handler.post(eqVisRunnable);
+        }
+        if (spatial8dBtn != null) {
+            spatial8dBtn.setText(spatial8dEnabled ? "🌌 8D ON" : "🌌 8D Orbit");
+            spatial8dBtn.setTextColor(spatial8dEnabled ? Color.parseColor("#38BDF8") : Color.WHITE);
+        }
+        showHud(spatial8dEnabled ? "🌌 8D Spatial Orbit Active (360° Headstage)" : "🌌 8D Spatial Orbit Off");
+    }
+
+    private void openLyricsPicker() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            startActivityForResult(intent, REQ_PICK_LRC);
+        } catch (Throwable t) {
+            Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showChaptersDialog() {
+        UniversalPlayer mp = activePlayer();
+        final List<UniversalPlayer.TrackOption> chaps = (mp != null) ? mp.getChapters() : new ArrayList<UniversalPlayer.TrackOption>();
+        if (chaps.isEmpty()) {
+            Toast.makeText(this, "No embedded chapters in this video", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] labels = new String[chaps.size()];
+        int sel = 0;
+        for (int i = 0; i < chaps.size(); i++) {
+            labels[i] = chaps.get(i).label;
+            if (chaps.get(i).selected) sel = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("📑 Video Chapters (" + chaps.size() + ")")
+                .setSingleChoiceItems(labels, sel, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        UniversalPlayer p = activePlayer();
+                        if (p != null && p.jumpToChapter(chaps.get(which).id)) {
+                            showHud("📑 " + chaps.get(which).label);
+                        }
+                        dialog.dismiss();
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void shareCurrentMedia() {
+        if (currentIndex < 0 || currentIndex >= queueUris.size()) return;
+        try {
+            String uriStr = queueUris.get(currentIndex);
+            String title = queueTitles.get(currentIndex);
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType(isCurrentAudio() ? "audio/*" : "video/*");
+            share.putExtra(Intent.EXTRA_STREAM, Uri.parse(uriStr));
+            share.putExtra(Intent.EXTRA_SUBJECT, title);
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(share, "Share " + title));
+        } catch (Throwable t) {
+            Toast.makeText(this, "Could not share media", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void cycleStudioCover() {
@@ -2377,6 +2492,28 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             if (mediaPlayer != null) {
                 mediaPlayer.addExternalSubtitle(subUri);
                 showHud("💬 External Subtitle Loaded");
+            }
+        } else if (requestCode == REQ_PICK_LRC && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri lrcUri = data.getData();
+            StringBuilder lrcSb = new StringBuilder();
+            try (InputStream is = getContentResolver().openInputStream(lrcUri);
+                 BufferedReader br = new BufferedReader(new InputStreamReader(is, "UTF-8"))) {
+                String ln;
+                int count = 0;
+                while ((ln = br.readLine()) != null && count < 400) {
+                    lrcSb.append(ln).append("\n");
+                    count++;
+                }
+            } catch (Throwable ignored) {}
+            String txt = lrcSb.toString().trim();
+            if (txt.isEmpty()) {
+                Toast.makeText(this, "Could not read .lrc file", Toast.LENGTH_SHORT).show();
+            } else {
+                new AlertDialog.Builder(this)
+                        .setTitle("🎤 Synced Lyrics")
+                        .setMessage(txt)
+                        .setPositiveButton("Close", null)
+                        .show();
             }
         }
     }
@@ -3294,6 +3431,16 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
 
         handler.removeCallbacks(progressRunnable);
         handler.removeCallbacks(eqVisRunnable);
+        if (spatial8dEnabled) {
+            spatial8dEnabled = false;
+            activeAtmosEngine().setSpatialPan(1.0f, 1.0f);
+            UniversalPlayer curP = activePlayer();
+            if (curP != null) activeAtmosEngine().applySpeakerBalance(curP);
+            if (spatial8dBtn != null) {
+                spatial8dBtn.setText("🌌 8D Orbit");
+                spatial8dBtn.setTextColor(Color.WHITE);
+            }
+        }
         if (isForeground && playing) {
             handler.post(progressRunnable);
             if (isCurrentAudio()) {
@@ -4095,6 +4242,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     public void onSurfaceTextureUpdated(SurfaceTexture st) {}
 
     private void releasePlayer() {
+        spatial8dEnabled = false;
+        activeAtmosEngine().setSpatialPan(1.0f, 1.0f);
         abandonAudioFocus();
         if (mediaPlayer != null) {
             mediaPlayer.release();
@@ -4109,6 +4258,16 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         isForeground = false;
         handler.removeCallbacks(progressRunnable);
         handler.removeCallbacks(eqVisRunnable);
+        if (spatial8dEnabled) {
+            spatial8dEnabled = false;
+            activeAtmosEngine().setSpatialPan(1.0f, 1.0f);
+            UniversalPlayer curP = activePlayer();
+            if (curP != null) activeAtmosEngine().applySpeakerBalance(curP);
+            if (spatial8dBtn != null) {
+                spatial8dBtn.setText("🌌 8D Orbit");
+                spatial8dBtn.setTextColor(Color.WHITE);
+            }
+        }
         handler.removeCallbacks(hideControlsRunnable);
         handler.removeCallbacks(hideHudRunnable);
         handler.removeCallbacks(hideSwipeOsdRunnable);

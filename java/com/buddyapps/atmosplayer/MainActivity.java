@@ -6,9 +6,16 @@ import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -26,6 +33,7 @@ import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -66,9 +74,11 @@ public class MainActivity extends Activity {
     private static final int RECENT_TODAY = 3;
 
     private static final int MUSIC_ALL = 0;
-    private static final int MUSIC_RECENT = 1;
-    private static final int MUSIC_DOWNLOADS = 2;
-    private static final int MUSIC_FOLDERS = 3;
+    private static final int MUSIC_ARTISTS = 1;
+    private static final int MUSIC_ALBUMS = 2;
+    private static final int MUSIC_RECENT = 3;
+    private static final int MUSIC_DOWNLOADS = 4;
+    private static final int MUSIC_FOLDERS = 5;
 
     private static final int FOLDER_SORT_RECENT = 0;
     private static final int FOLDER_SORT_NAME = 1;
@@ -122,7 +132,9 @@ public class MainActivity extends Activity {
     private TextView miniTitleTv;
     private TextView miniSubTv;
     private TextView miniPlayPauseBtn;
-    private final TextView[] navBtns = new TextView[5];
+    private final LinearLayout[] navTabs = new LinearLayout[5];
+    private final Nav3dIconView[] navIcons = new Nav3dIconView[5];
+    private final TextView[] navLabels = new TextView[5];
 
     private final List<Object> displayRows = new ArrayList<>();
     private final List<VideoItem> cachedMediaList = new ArrayList<>();
@@ -202,9 +214,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Fixed ★ Favourite Split & Sync: Videos and Songs now save reliably into ★ Favourite (separated cleanly into 🎬 Videos & ♫ Music tabs!), plus 1-tap ☆/★ Favourite right on Video & Music Player.",
-                "• KMPlayer Pro Video UI: New frosted Quick Tools ribbon (Zoom, Mirror, Snap, A-B Loop, Audio Only, Bookmarks, Frame Step, Load .srt/.ass Subtitles & Delay Sync), HW/SW Decoder toggle, Horizontal Swipe Seek, 200% Volume Boost & Speed Slider Sheet!",
-                "• Rich Flagship Music UI: Circular Vinyl Turntable & Neon Spectrum Halo visualizers (4 styles), floating codec tag, 1-tap Pro Studio chips (Mood/Pitch, Lyrics, Covers, Sleep, Queue) & glowing gradient transport!"
+                "• 3D Glass Bottom Icons & Pro Glass Theme: Glossy custom 3D navigation icons (Recent, Folders, Music, Playlists, All) inside elevated frosted glass capsules + deeper Liquid Glass aurora surfaces.",
+                "• Effective 7.1 Speaker Setup: Tap ANY speaker (FL, FR, C, LFE, SL, SR, RL, RR) right on the room diagram to control its individual volume (Mute/-/+/%), hear a localized speaker Test Chime, and feel unmistakable Left/Right, Sub-Bass & Vocal Center tuning!",
+                "• Pro Player Upgrades: Added 8D Spatial Orbit (360° audio wave), Network Stream / IPTV URL player, Music Artists & Albums filters, external .lrc Lyrics picker, Video Chapter Jump & 1-tap Share!"
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -645,28 +657,49 @@ public class MainActivity extends Activity {
 
         rootLayout.addView(UiHelper.makeDivider(this));
 
-        // Bottom Navigation (5 tabs)
+        // Bottom Navigation (5 tabs with glossy 3D Glass Icons)
         LinearLayout navBar = new LinearLayout(this);
         navBar.setOrientation(LinearLayout.HORIZONTAL);
         UiHelper.applyGlassDock(navBar, this, true);
         navBar.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 6),
-                UiHelper.dp(this, 6), UiHelper.dp(this, 14));
+                UiHelper.dp(this, 6), UiHelper.dp(this, 12));
 
-        String[] labels = {"🎬\nRecent", "📁\nFolders", "🎵\nMusic", "📚\nPlaylists", "🎞\nAll"};
+        String[] labels = {"Recent", "Folders", "Music", "Playlists", "All"};
         for (int i = 0; i < 5; i++) {
             final int tabIdx = i;
+            LinearLayout tabItem = new LinearLayout(this);
+            tabItem.setOrientation(LinearLayout.VERTICAL);
+            tabItem.setGravity(Gravity.CENTER);
+            tabItem.setPadding(UiHelper.dp(this, 2), UiHelper.dp(this, 5),
+                    UiHelper.dp(this, 2), UiHelper.dp(this, 5));
+            LinearLayout.LayoutParams tiLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            tiLp.leftMargin = i > 0 ? UiHelper.dp(this, 3) : 0;
+            tabItem.setLayoutParams(tiLp);
+
+            Nav3dIconView icon3d = new Nav3dIconView(this, i);
+            icon3d.setLayoutParams(new LinearLayout.LayoutParams(
+                    UiHelper.dp(this, 30), UiHelper.dp(this, 26)));
+            tabItem.addView(icon3d);
+
             TextView tv = new TextView(this);
             tv.setText(labels[i]);
-            tv.setTextSize(11);
+            tv.setTextSize(10.5f);
             tv.setGravity(Gravity.CENTER);
-            tv.setPadding(UiHelper.dp(this, 2), UiHelper.dp(this, 7),
-                    UiHelper.dp(this, 2), UiHelper.dp(this, 7));
-            tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            tv.setOnClickListener(new View.OnClickListener() {
+            tv.setSingleLine(true);
+            LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lblLp.topMargin = UiHelper.dp(this, 2);
+            tv.setLayoutParams(lblLp);
+            tabItem.addView(tv);
+
+            tabItem.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { switchTab(tabIdx); }
             });
-            navBtns[i] = tv;
-            navBar.addView(tv);
+            navTabs[i] = tabItem;
+            navIcons[i] = icon3d;
+            navLabels[i] = tv;
+            navBar.addView(tabItem);
         }
         rootLayout.addView(navBar);
 
@@ -708,6 +741,12 @@ public class MainActivity extends Activity {
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setElevation(UiHelper.dp(this, 8));
 
+        addMenuRow(card, "🌐 Play Stream / IPTV URL", new Runnable() {
+            @Override public void run() {
+                popup.dismiss();
+                openStreamUrlDialog();
+            }
+        });
         addMenuRow(card, "⚙  Settings", new Runnable() {
             @Override public void run() {
                 popup.dismiss();
@@ -906,9 +945,17 @@ public class MainActivity extends Activity {
     private void refreshNavStyle() {
         for (int i = 0; i < 5; i++) {
             boolean sel = i == activeTab;
-            navBtns[i].setTextColor(sel ? UiHelper.ACCENT : UiHelper.TEXT_SECONDARY);
-            navBtns[i].setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
-            navBtns[i].setBackground(sel ? UiHelper.roundRectPx(this, UiHelper.ACCENT_DIM, 12) : null);
+            navIcons[i].setSelectedTab(sel);
+            navIcons[i].setScaleX(sel ? 1.10f : 1.0f);
+            navIcons[i].setScaleY(sel ? 1.10f : 1.0f);
+            navLabels[i].setTextColor(sel ? UiHelper.ACCENT : UiHelper.TEXT_SECONDARY);
+            navLabels[i].setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
+            navTabs[i].setBackground(sel
+                    ? UiHelper.borderedRectPx(this,
+                    UiHelper.isGlassTheme(this) ? UiHelper.BG_ELEVATED : UiHelper.ACCENT_DIM,
+                    UiHelper.ACCENT, 1, 14)
+                    : null);
+            navTabs[i].setElevation(sel ? UiHelper.dp(this, 4) : 0f);
         }
     }
 
@@ -1036,14 +1083,16 @@ public class MainActivity extends Activity {
                     }
                 });
             } else {
+                HorizontalScrollView chipScroll = new HorizontalScrollView(this);
+                chipScroll.setHorizontalScrollBarEnabled(false);
                 LinearLayout chips = new LinearLayout(this);
                 chips.setOrientation(LinearLayout.HORIZONTAL);
-                String[] mLabels = {"All Songs", "Recent", "Downloads", "Folders"};
-                for (int i = 0; i < 4; i++) {
+                String[] mLabels = {"All Songs", "Artists", "Albums", "Recent", "Downloads", "Folders"};
+                for (int i = 0; i < mLabels.length; i++) {
                     final int idx = i;
                     TextView p = UiHelper.makePill(this, mLabels[i], musicFilter == idx);
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     if (i > 0) lp.leftMargin = UiHelper.dp(this, 6);
                     p.setLayoutParams(lp);
                     p.setOnClickListener(new View.OnClickListener() {
@@ -1055,10 +1104,15 @@ public class MainActivity extends Activity {
                     });
                     chips.addView(p);
                 }
-                subHeaderBox.addView(chips);
+                chipScroll.addView(chips);
+                subHeaderBox.addView(chipScroll);
                 if (musicFilter != MUSIC_FOLDERS) {
-                    String title = musicFilter == MUSIC_DOWNLOADS ? "Downloaded Music"
-                            : (musicFilter == MUSIC_RECENT ? "Recent Music" : "All Music");
+                    String title;
+                    if (musicFilter == MUSIC_DOWNLOADS) title = "Downloaded Music";
+                    else if (musicFilter == MUSIC_RECENT) title = "Recent Music";
+                    else if (musicFilter == MUSIC_ARTISTS) title = "By Artist";
+                    else if (musicFilter == MUSIC_ALBUMS) title = "By Album";
+                    else title = "All Music";
                     addPlayAllStrip(title, getFilteredMusicItems());
                 }
             }
@@ -1320,6 +1374,24 @@ public class MainActivity extends Activity {
             Collections.sort(out, new Comparator<VideoItem>() {
                 @Override public int compare(VideoItem a, VideoItem b) {
                     return a.title.compareToIgnoreCase(b.title);
+                }
+            });
+        } else if (musicFilter == MUSIC_ARTISTS) {
+            Collections.sort(out, new Comparator<VideoItem>() {
+                @Override public int compare(VideoItem a, VideoItem b) {
+                    String aa = a.artist != null ? a.artist : "";
+                    String ba = b.artist != null ? b.artist : "";
+                    int c = aa.compareToIgnoreCase(ba);
+                    return c != 0 ? c : a.title.compareToIgnoreCase(b.title);
+                }
+            });
+        } else if (musicFilter == MUSIC_ALBUMS) {
+            Collections.sort(out, new Comparator<VideoItem>() {
+                @Override public int compare(VideoItem a, VideoItem b) {
+                    String aa = a.album != null ? a.album : "";
+                    String ba = b.album != null ? b.album : "";
+                    int c = aa.compareToIgnoreCase(ba);
+                    return c != 0 ? c : a.title.compareToIgnoreCase(b.title);
                 }
             });
         }
@@ -1633,6 +1705,7 @@ public class MainActivity extends Activity {
                 opts.add("Remove from Playlist");
             }
             opts.add("File Info");
+            opts.add("📤 Share");
             if (settings.isAllowMediaDelete()) {
                 opts.add("Delete from Device");
             }
@@ -1668,6 +1741,8 @@ public class MainActivity extends Activity {
                             reloadPlaylistState();
                         } else if ("File Info".equals(choice)) {
                             showMediaInfoDialog(item);
+                        } else if ("📤 Share".equals(choice)) {
+                            shareMediaItem(item);
                         } else if ("Delete from Device".equals(choice)) {
                             confirmAndDeleteSingleMedia(item);
                         }
@@ -2737,6 +2812,247 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private void openStreamUrlDialog() {
+        final EditText et = new EditText(this);
+        et.setHint("https://example.com/stream.m3u8 or .mp4 / .mp3");
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        et.setTextColor(UiHelper.TEXT_PRIMARY);
+        et.setHintTextColor(UiHelper.TEXT_SECONDARY);
+        int pad = UiHelper.dp(this, 16);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setPadding(pad, UiHelper.dp(this, 8), pad, 0);
+        wrap.addView(et, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this)
+                .setTitle("🌐 Play Network Stream / IPTV URL")
+                .setMessage("Enter HTTP/HTTPS/RTSP/M3U8 video or audio URL:")
+                .setView(wrap)
+                .setPositiveButton("Play Stream", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        String url = et.getText() != null ? et.getText().toString().trim() : "";
+                        if (url.isEmpty() || !url.contains("://")) {
+                            Toast.makeText(MainActivity.this, "Enter a valid stream URL", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        VideoItem stream = new VideoItem();
+                        stream.uriString = url;
+                        String last = Uri.parse(url).getLastPathSegment();
+                        stream.title = (last != null && !last.isEmpty()) ? last : "Network Stream";
+                        stream.artist = "Live Network Stream";
+                        String low = url.toLowerCase(java.util.Locale.US);
+                        stream.isAudio = low.endsWith(".mp3") || low.endsWith(".aac")
+                                || low.endsWith(".flac") || low.endsWith(".ogg") || low.endsWith(".m4a");
+                        openPlayer(Collections.singletonList(stream), 0);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void shareMediaItem(VideoItem item) {
+        if (item == null || item.uriString == null) return;
+        try {
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType(item.isAudio ? "audio/*" : "video/*");
+            share.putExtra(Intent.EXTRA_STREAM, Uri.parse(item.uriString));
+            share.putExtra(Intent.EXTRA_SUBJECT, item.title);
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(share, "Share " + item.title));
+        } catch (Throwable t) {
+            Toast.makeText(this, "Could not share media", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** Custom-drawn glossy 3D isometric bottom navigation icon view. */
+    private static final class Nav3dIconView extends View {
+        private final int tabIndex;
+        private boolean selected;
+        private final float d;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rf = new RectF();
+        private final Path path = new Path();
+
+        Nav3dIconView(android.content.Context ctx, int tabIndex) {
+            super(ctx);
+            this.tabIndex = tabIndex;
+            this.d = ctx.getResources().getDisplayMetrics().density;
+        }
+
+        void setSelectedTab(boolean sel) {
+            if (this.selected != sel) {
+                this.selected = sel;
+                invalidate();
+            }
+        }
+
+        private float dp(float v) { return v * d; }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            float cx = w * 0.5f;
+            float cy = h * 0.5f;
+            int topCol, botCol;
+            if (tabIndex == 0) {
+                topCol = selected ? Color.parseColor("#38BDF8") : Color.parseColor("#64748B");
+                botCol = selected ? Color.parseColor("#2563EB") : Color.parseColor("#334155");
+            } else if (tabIndex == 1) {
+                topCol = selected ? Color.parseColor("#FBBF24") : Color.parseColor("#78716C");
+                botCol = selected ? Color.parseColor("#D97706") : Color.parseColor("#475569");
+            } else if (tabIndex == 2) {
+                topCol = selected ? Color.parseColor("#C084FC") : Color.parseColor("#64748B");
+                botCol = selected ? Color.parseColor("#06B6D4") : Color.parseColor("#334155");
+            } else if (tabIndex == 3) {
+                topCol = selected ? Color.parseColor("#34D399") : Color.parseColor("#64748B");
+                botCol = selected ? Color.parseColor("#0284C7") : Color.parseColor("#334155");
+            } else {
+                topCol = selected ? Color.parseColor("#F472B6") : Color.parseColor("#64748B");
+                botCol = selected ? Color.parseColor("#6366F1") : Color.parseColor("#334155");
+            }
+
+            // Soft 3D ambient floor shadow below icon
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(selected ? Color.argb(120, 56, 189, 248) : Color.argb(70, 0, 0, 0));
+            rf.set(cx - dp(9f), h - dp(4.5f), cx + dp(9f), h - dp(1f));
+            canvas.drawOval(rf, paint);
+
+            LinearGradient bodyGrad = new LinearGradient(
+                    0f, dp(2f), w, h - dp(4f), topCol, botCol, Shader.TileMode.CLAMP);
+
+            if (tabIndex == 0) {
+                // 3D Rounded Clock-Play Disc with extruded depth rim
+                paint.setShader(null);
+                paint.setColor(Color.argb(180, 15, 23, 42));
+                canvas.drawCircle(cx, cy + dp(1.5f), dp(9.5f), paint);
+
+                paint.setShader(bodyGrad);
+                canvas.drawCircle(cx, cy - dp(0.6f), dp(9.5f), paint);
+                paint.setShader(null);
+
+                // Glossy top-left arc reflection
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(1.4f));
+                paint.setColor(Color.argb(selected ? 190 : 100, 255, 255, 255));
+                rf.set(cx - dp(8.2f), cy - dp(8.8f), cx + dp(8.2f), cy + dp(7.6f));
+                canvas.drawArc(rf, 200f, 115f, false, paint);
+
+                // Inner play prism
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Color.WHITE);
+                path.reset();
+                path.moveTo(cx - dp(2.4f), cy - dp(4.6f));
+                path.lineTo(cx + dp(4.8f), cy - dp(0.5f));
+                path.lineTo(cx - dp(2.4f), cy + dp(3.6f));
+                path.close();
+                canvas.drawPath(path, paint);
+            } else if (tabIndex == 1) {
+                // 3D Layered Folder with back tab + extruded front glass flap
+                paint.setShader(null);
+                paint.setColor(Color.argb(170, 120, 53, 15));
+                rf.set(cx - dp(10.5f), cy - dp(7.5f), cx + dp(1.5f), cy - dp(2.5f));
+                canvas.drawRoundRect(rf, dp(2.5f), dp(2.5f), paint);
+                rf.set(cx - dp(10.5f), cy - dp(5.5f), cx + dp(10.5f), cy + dp(7.8f));
+                canvas.drawRoundRect(rf, dp(3.5f), dp(3.5f), paint);
+
+                paint.setShader(bodyGrad);
+                rf.set(cx - dp(10.5f), cy - dp(3.8f), cx + dp(10.5f), cy + dp(6.8f));
+                canvas.drawRoundRect(rf, dp(3.5f), dp(3.5f), paint);
+                paint.setShader(null);
+
+                // Specular glass edge highlight on folder flap
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(1.2f));
+                paint.setColor(Color.argb(selected ? 210 : 110, 255, 255, 255));
+                canvas.drawLine(cx - dp(8.5f), cy - dp(2.8f), cx + dp(8.5f), cy - dp(2.8f), paint);
+                paint.setStyle(Paint.Style.FILL);
+            } else if (tabIndex == 2) {
+                // 3D Studio Double-Beamed Music Note
+                paint.setShader(null);
+                paint.setColor(Color.argb(170, 15, 23, 42));
+                canvas.drawOval(new RectF(cx - dp(9.5f), cy + dp(1.8f), cx - dp(2.0f), cy + dp(8.5f)), paint);
+                canvas.drawOval(new RectF(cx + dp(1.5f), cy + dp(0.3f), cx + dp(9.0f), cy + dp(7.0f)), paint);
+
+                paint.setShader(bodyGrad);
+                rf.set(cx - dp(9.5f), cy + dp(1.0f), cx - dp(2.0f), cy + dp(7.5f));
+                canvas.drawOval(rf, paint);
+                rf.set(cx + dp(1.5f), cy - dp(0.5f), cx + dp(9.0f), cy + dp(6.0f));
+                canvas.drawOval(rf, paint);
+
+                paint.setStrokeWidth(dp(2.4f));
+                paint.setStyle(Paint.Style.STROKE);
+                canvas.drawLine(cx - dp(2.6f), cy + dp(4.0f), cx - dp(2.6f), cy - dp(7.5f), paint);
+                canvas.drawLine(cx + dp(8.4f), cy + dp(2.5f), cx + dp(8.4f), cy - dp(9.2f), paint);
+                paint.setStyle(Paint.Style.FILL);
+                path.reset();
+                path.moveTo(cx - dp(3.8f), cy - dp(7.8f));
+                path.lineTo(cx + dp(9.5f), cy - dp(9.8f));
+                path.lineTo(cx + dp(9.5f), cy - dp(6.2f));
+                path.lineTo(cx - dp(3.8f), cy - dp(4.2f));
+                path.close();
+                canvas.drawPath(path, paint);
+                paint.setShader(null);
+
+                // Gloss specular dot on note heads
+                paint.setColor(Color.argb(selected ? 210 : 120, 255, 255, 255));
+                canvas.drawCircle(cx - dp(6.8f), cy + dp(3.2f), dp(1.2f), paint);
+                canvas.drawCircle(cx + dp(4.2f), cy + dp(1.7f), dp(1.2f), paint);
+            } else if (tabIndex == 3) {
+                // 3D Stacked Playlist Deck
+                paint.setShader(null);
+                paint.setColor(Color.argb(125, 148, 163, 184));
+                rf.set(cx - dp(6.8f), cy - dp(9.2f), cx + dp(9.5f), cy + dp(4.2f));
+                canvas.drawRoundRect(rf, dp(3f), dp(3f), paint);
+
+                paint.setColor(Color.argb(175, 56, 189, 248));
+                rf.set(cx - dp(8.6f), cy - dp(7.0f), cx + dp(7.7f), cy + dp(5.8f));
+                canvas.drawRoundRect(rf, dp(3f), dp(3f), paint);
+
+                paint.setShader(bodyGrad);
+                rf.set(cx - dp(10.5f), cy - dp(4.5f), cx + dp(5.8f), cy + dp(7.8f));
+                canvas.drawRoundRect(rf, dp(3.2f), dp(3.2f), paint);
+                paint.setShader(null);
+
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(1.2f));
+                paint.setColor(Color.argb(selected ? 220 : 120, 255, 255, 255));
+                canvas.drawRoundRect(rf, dp(3.2f), dp(3.2f), paint);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Color.WHITE);
+                canvas.drawRect(cx - dp(7.2f), cy - dp(0.6f), cx + dp(2.2f), cy + dp(0.9f), paint);
+                canvas.drawRect(cx - dp(7.2f), cy + dp(2.6f), cx - dp(0.2f), cy + dp(4.1f), paint);
+            } else {
+                // 3D Cinema Film Strip & Sprockets
+                paint.setShader(null);
+                paint.setColor(Color.argb(170, 15, 23, 42));
+                rf.set(cx - dp(9.5f), cy - dp(7.5f), cx + dp(10.5f), cy + dp(8.2f));
+                canvas.drawRoundRect(rf, dp(3.2f), dp(3.2f), paint);
+
+                paint.setShader(bodyGrad);
+                rf.set(cx - dp(10.5f), cy - dp(8.5f), cx + dp(9.5f), cy + dp(6.8f));
+                canvas.drawRoundRect(rf, dp(3.2f), dp(3.2f), paint);
+                paint.setShader(null);
+
+                paint.setColor(Color.argb(selected ? 225 : 150, 255, 255, 255));
+                for (int s = -1; s <= 1; s++) {
+                    float sx = cx - dp(0.5f) + s * dp(5.6f);
+                    canvas.drawRect(sx - dp(1.4f), cy - dp(7.0f), sx + dp(1.4f), cy - dp(5.0f), paint);
+                    canvas.drawRect(sx - dp(1.4f), cy + dp(3.5f), sx + dp(1.4f), cy + dp(5.5f), paint);
+                }
+                path.reset();
+                path.moveTo(cx - dp(2.8f), cy - dp(3.2f));
+                path.lineTo(cx + dp(3.2f), cy - dp(0.8f));
+                path.lineTo(cx - dp(2.8f), cy + dp(1.8f));
+                path.close();
+                canvas.drawPath(path, paint);
+            }
+        }
     }
 
     @Override

@@ -54,17 +54,17 @@ public class UiHelper {
     public static void applyTheme(Context ctx) {
         String t = new SettingsStore(ctx).getTheme();
         if (SettingsStore.THEME_GLASS.equals(t)) {
-            BG_DARK = Color.parseColor("#000000");
-            BG_CARD = Color.argb(36, 255, 255, 255);
-            BG_MODAL = Color.argb(228, 8, 12, 22);
-            BG_ELEVATED = Color.argb(56, 255, 255, 255);
-            BG_NAV = Color.argb(185, 8, 11, 20);
+            BG_DARK = Color.parseColor("#02040A");
+            BG_CARD = Color.argb(42, 255, 255, 255);
+            BG_MODAL = Color.argb(232, 10, 16, 30);
+            BG_ELEVATED = Color.argb(66, 255, 255, 255);
+            BG_NAV = Color.argb(196, 10, 15, 28);
             ACCENT = Color.parseColor("#38BDF8");
-            ACCENT_DIM = Color.argb(72, 56, 189, 248);
+            ACCENT_DIM = Color.argb(82, 56, 189, 248);
             PURPLE = Color.parseColor("#C084FC");
             TEXT_PRIMARY = Color.parseColor("#FFFFFF");
-            TEXT_SECONDARY = Color.parseColor("#CBD5E1");
-            BORDER_SUBTLE = Color.argb(115, 255, 255, 255);
+            TEXT_SECONDARY = Color.parseColor("#E2E8F0");
+            BORDER_SUBTLE = Color.argb(138, 255, 255, 255);
             return;
         }
         if (SettingsStore.THEME_AMOLED.equals(t)) {
@@ -222,17 +222,27 @@ public class UiHelper {
             dock.setBackgroundColor(BG_NAV);
             return;
         }
-        GradientDrawable glass = new GradientDrawable(
+        float r = dp(ctx, 20);
+        float[] radii = topRounded
+                ? new float[]{r, r, r, r, 0, 0, 0, 0}
+                : new float[]{0, 0, 0, 0, r, r, r, r};
+
+        GradientDrawable base = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.argb(86, 255, 255, 255), Color.argb(34, 56, 189, 248), Color.argb(46, 15, 23, 42)});
+        base.setCornerRadii(radii);
+        base.setStroke(dp(ctx, 1), Color.argb(148, 255, 255, 255));
+
+        GradientDrawable specular = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.argb(68, 255, 255, 255), Color.argb(22, 16, 24, 42)});
-        float r = dp(ctx, 18);
-        if (topRounded) {
-            glass.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-        } else {
-            glass.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
-        }
-        glass.setStroke(dp(ctx, 1), Color.argb(110, 255, 255, 255));
-        dock.setBackground(glass);
+                new int[]{Color.argb(76, 255, 255, 255), Color.argb(10, 255, 255, 255), Color.TRANSPARENT});
+        specular.setCornerRadii(radii);
+        specular.setStroke(dp(ctx, 1), Color.argb(52, 186, 230, 253));
+
+        LayerDrawable ld = new LayerDrawable(new Drawable[]{base, specular});
+        int inset = dp(ctx, 1);
+        ld.setLayerInset(1, inset, inset, inset, inset);
+        dock.setBackground(ld);
     }
 
     /** Deep dark-rainbow gradient applied cleanly onto the developer's name. */
@@ -274,28 +284,49 @@ public class UiHelper {
             if (w <= 0 || h <= 0) return;
 
             paint.setShader(null);
-            paint.setColor(Color.parseColor("#000000"));
+            paint.setColor(Color.parseColor("#02040A"));
             canvas.drawRect(0, 0, w, h, paint);
 
-            // Top-left cyan liquid orb
+            float maxDim = Math.max(w, h);
+            // Top-left cyan crystal orb
             paint.setShader(new RadialGradient(
-                    w * 0.14f, h * 0.14f, Math.max(w, h) * 0.45f,
-                    new int[]{Color.argb(85, 56, 189, 248), Color.argb(25, 14, 116, 144), Color.TRANSPARENT},
+                    w * 0.12f, h * 0.12f, maxDim * 0.50f,
+                    new int[]{Color.argb(118, 56, 189, 248), Color.argb(38, 14, 116, 144), Color.TRANSPARENT},
                     null, Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, w, h, paint);
 
-            // Center-right royal violet orb
+            // Top-right aurora emerald accent
             paint.setShader(new RadialGradient(
-                    w * 0.88f, h * 0.44f, Math.max(w, h) * 0.48f,
-                    new int[]{Color.argb(80, 168, 85, 247), Color.argb(24, 91, 33, 182), Color.TRANSPARENT},
+                    w * 0.88f, h * 0.16f, maxDim * 0.36f,
+                    new int[]{Color.argb(58, 52, 211, 153), Color.argb(16, 6, 95, 70), Color.TRANSPARENT},
+                    null, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+
+            // Center-right royal violet liquid orb
+            paint.setShader(new RadialGradient(
+                    w * 0.86f, h * 0.46f, maxDim * 0.52f,
+                    new int[]{Color.argb(110, 168, 85, 247), Color.argb(34, 91, 33, 182), Color.TRANSPARENT},
                     null, Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, w, h, paint);
 
             // Bottom-left neon magenta orb
             paint.setShader(new RadialGradient(
-                    w * 0.25f, h * 0.85f, Math.max(w, h) * 0.44f,
-                    new int[]{Color.argb(65, 236, 72, 153), Color.argb(18, 131, 24, 67), Color.TRANSPARENT},
+                    w * 0.22f, h * 0.84f, maxDim * 0.48f,
+                    new int[]{Color.argb(88, 236, 72, 153), Color.argb(24, 131, 24, 67), Color.TRANSPARENT},
                     null, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+
+            // Soft diagonal Pro-Glass specular light sweep
+            paint.setShader(new LinearGradient(
+                    0f, 0f, w, h * 0.85f,
+                    new int[]{
+                            Color.argb(26, 255, 255, 255),
+                            Color.argb(4, 255, 255, 255),
+                            Color.argb(20, 186, 230, 253),
+                            Color.TRANSPARENT
+                    },
+                    new float[]{0f, 0.35f, 0.62f, 1f},
+                    Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, w, h, paint);
             paint.setShader(null);
         }
@@ -327,21 +358,26 @@ public class UiHelper {
     }
 
     public static Drawable borderedRectPx(Context ctx, int fillColor, int strokeColor, int strokeDp, int radiusDp) {
-        if (isGlassTheme(ctx) && (fillColor == BG_CARD || fillColor == BG_ELEVATED)) {
+        if (isGlassTheme(ctx) && (fillColor == BG_CARD || fillColor == BG_ELEVATED || fillColor == BG_MODAL)) {
             int rad = dp(ctx, radiusDp);
-            GradientDrawable body = new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    fillColor == BG_ELEVATED
-                            ? new int[]{Color.argb(72, 255, 255, 255), Color.argb(32, 255, 255, 255)}
-                            : new int[]{Color.argb(58, 255, 255, 255), Color.argb(18, 255, 255, 255), Color.argb(34, 255, 255, 255)});
+            int[] bodyColors;
+            if (fillColor == BG_MODAL) {
+                bodyColors = new int[]{Color.argb(236, 22, 34, 60), Color.argb(226, 8, 13, 25), Color.argb(232, 14, 22, 42)};
+            } else if (fillColor == BG_ELEVATED) {
+                bodyColors = new int[]{Color.argb(92, 255, 255, 255), Color.argb(38, 186, 230, 253), Color.argb(46, 255, 255, 255)};
+            } else {
+                bodyColors = new int[]{Color.argb(76, 255, 255, 255), Color.argb(22, 255, 255, 255), Color.argb(40, 186, 230, 253)};
+            }
+            GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TL_BR, bodyColors);
             body.setCornerRadius(rad);
             body.setStroke(dp(ctx, strokeDp), strokeColor);
 
-            // Specular inner rim glow layer for extra glassy depth
-            GradientDrawable innerRim = new GradientDrawable();
+            // Specular crystal inner rim + top gloss highlight
+            GradientDrawable innerRim = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.argb(42, 255, 255, 255), Color.TRANSPARENT, Color.argb(14, 56, 189, 248)});
             innerRim.setCornerRadius(Math.max(1, rad - dp(ctx, 1)));
-            innerRim.setColor(Color.TRANSPARENT);
-            innerRim.setStroke(dp(ctx, 1), Color.argb(48, 255, 255, 255));
+            innerRim.setStroke(dp(ctx, 1), Color.argb(72, 255, 255, 255));
 
             LayerDrawable ld = new LayerDrawable(new Drawable[]{body, innerRim});
             int inset = dp(ctx, 1);

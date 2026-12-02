@@ -10,6 +10,11 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
+import android.os.Build;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -737,7 +742,7 @@ public class DolbyDialogHelper {
         root.addView(title);
 
         final TextView subTv = new TextView(activity);
-        subTv.setText(engine.getSpeakerSummary() + " • Tap any speaker around you to mute/unmute");
+        subTv.setText(engine.getSpeakerSummary() + " • Tap any speaker in room to adjust its volume");
         subTv.setTextSize(11);
         subTv.setTextColor(UiHelper.ACCENT);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
@@ -751,22 +756,142 @@ public class DolbyDialogHelper {
         final TextView[] spkPctTvs = new TextView[DolbyAudioEngine.SPEAKER_COUNT];
         final TextView[] presetBtns = new TextView[DolbyAudioEngine.SPEAKER_PRESETS.length];
         final SurroundStageView[] stageCanvasRef = new SurroundStageView[1];
+        final int[] selectedCh = new int[]{0};
+
+        // Focused Speaker On-Spot Volume Card widgets (shown directly below the 7.1 diagram)
+        final TextView focusTitleTv = new TextView(activity);
+        final TextView focusPctTv = new TextView(activity);
+        final SeekBar focusBar = new SeekBar(activity);
+        final TextView focusHintTv = new TextView(activity);
+
+        final Runnable refreshAllUi = new Runnable() {
+            @Override
+            public void run() {
+                syncSpeakerUi(activity, engine, stageCanvasRef[0], spkBars, spkPctTvs, presetBtns, subTv,
+                        selectedCh[0], focusTitleTv, focusPctTv, focusBar, focusHintTv);
+            }
+        };
 
         final SurroundStageView stageView = new SurroundStageView(activity, engine, new SurroundStageView.SpeakerTapCb() {
             @Override
             public void onSpeakerTapped(int chIdx) {
-                int cur = engine.getSpeakerLevel(chIdx);
-                int next = cur > 0 ? 0 : 100;
-                engine.setSpeakerLevel(chIdx, next);
-                syncSpeakerUi(activity, engine, stageCanvasRef[0], spkBars, spkPctTvs, presetBtns, subTv);
+                selectedCh[0] = chIdx;
+                if (stageCanvasRef[0] != null) stageCanvasRef[0].setSelectedChannel(chIdx);
+                refreshAllUi.run();
                 if (onChanged != null) onChanged.run();
             }
         });
+        stageView.setSelectedChannel(0);
         stageCanvasRef[0] = stageView;
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(activity, 250));
         stageView.setLayoutParams(stLp);
         root.addView(stageView);
+
+        // Interactive Selected-Speaker On-Spot Volume Card (adjust tapped speaker directly!)
+        LinearLayout focusCard = new LinearLayout(activity);
+        focusCard.setOrientation(LinearLayout.VERTICAL);
+        int fcPad = UiHelper.dp(activity, 10);
+        focusCard.setPadding(fcPad, fcPad, fcPad, fcPad);
+        focusCard.setBackground(UiHelper.borderedRectPx(
+                activity, UiHelper.BG_ELEVATED, UiHelper.ACCENT_DIM, 1, 12));
+        LinearLayout.LayoutParams fcLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fcLp.topMargin = UiHelper.dp(activity, 8);
+        focusCard.setLayoutParams(fcLp);
+
+        LinearLayout focusHeader = new LinearLayout(activity);
+        focusHeader.setOrientation(LinearLayout.HORIZONTAL);
+        focusHeader.setGravity(Gravity.CENTER_VERTICAL);
+
+        focusTitleTv.setTextColor(UiHelper.TEXT_PRIMARY);
+        focusTitleTv.setTextSize(12.5f);
+        focusTitleTv.setTypeface(null, Typeface.BOLD);
+        focusTitleTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        focusHeader.addView(focusTitleTv);
+
+        focusPctTv.setTextColor(UiHelper.ACCENT);
+        focusPctTv.setTextSize(13f);
+        focusPctTv.setTypeface(null, Typeface.BOLD);
+        focusPctTv.setPadding(0, 0, UiHelper.dp(activity, 8), 0);
+        focusHeader.addView(focusPctTv);
+
+        TextView testBtn = UiHelper.makePill(activity, "Test Ch", true);
+        testBtn.setTextSize(10.5f);
+        testBtn.setPadding(UiHelper.dp(activity, 10), UiHelper.dp(activity, 5),
+                UiHelper.dp(activity, 10), UiHelper.dp(activity, 5));
+        testBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                playSpeakerTestChime(activity, selectedCh[0], engine.getSpeakerLevel(selectedCh[0]));
+            }
+        });
+        focusHeader.addView(testBtn);
+        focusCard.addView(focusHeader);
+
+        focusBar.setMax(100);
+        LinearLayout.LayoutParams fbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fbLp.topMargin = UiHelper.dp(activity, 4);
+        focusBar.setLayoutParams(fbLp);
+        focusBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser) {
+                    engine.setSpeakerLevel(selectedCh[0], progress);
+                    refreshAllUi.run();
+                    if (onChanged != null) onChanged.run();
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+        focusCard.addView(focusBar);
+
+        LinearLayout quickRow = new LinearLayout(activity);
+        quickRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qrLp.topMargin = UiHelper.dp(activity, 4);
+        quickRow.setLayoutParams(qrLp);
+
+        String[] qLabels = {"Mute", "-15%", "50%", "+15%", "100%"};
+        final int[] qDeltas = {0, -15, 50, 15, 100};
+        final boolean[] qAbs = {true, false, true, false, true};
+        for (int q = 0; q < qLabels.length; q++) {
+            final int qIdx = q;
+            TextView qBtn = UiHelper.makePill(activity, qLabels[q], false);
+            qBtn.setTextSize(10f);
+            qBtn.setPadding(UiHelper.dp(activity, 2), UiHelper.dp(activity, 4),
+                    UiHelper.dp(activity, 2), UiHelper.dp(activity, 4));
+            LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (q > 0) qlp.leftMargin = UiHelper.dp(activity, 4);
+            qBtn.setLayoutParams(qlp);
+            qBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    int ch = selectedCh[0];
+                    int next = qAbs[qIdx]
+                            ? qDeltas[qIdx]
+                            : Math.max(0, Math.min(100, engine.getSpeakerLevel(ch) + qDeltas[qIdx]));
+                    engine.setSpeakerLevel(ch, next);
+                    refreshAllUi.run();
+                    if (onChanged != null) onChanged.run();
+                }
+            });
+            quickRow.addView(qBtn);
+        }
+        focusCard.addView(quickRow);
+
+        focusHintTv.setTextSize(10f);
+        focusHintTv.setTextColor(UiHelper.TEXT_SECONDARY);
+        LinearLayout.LayoutParams fhLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fhLp.topMargin = UiHelper.dp(activity, 5);
+        focusHintTv.setLayoutParams(fhLp);
+        focusCard.addView(focusHintTv);
+        root.addView(focusCard);
 
         // Live Virtual Effect Switch + Mode Pills + Surround Strength directly in 7.1 Dialog
         LinearLayout vRow = new LinearLayout(activity);
@@ -881,7 +1006,7 @@ public class DolbyDialogHelper {
                 @Override
                 public void onClick(View v) {
                     engine.applySpeakerPreset(preset);
-                    syncSpeakerUi(activity, engine, stageView, spkBars, spkPctTvs, presetBtns, subTv);
+                    refreshAllUi.run();
                     if (onChanged != null) onChanged.run();
                 }
             });
@@ -891,8 +1016,8 @@ public class DolbyDialogHelper {
         root.addView(presetRow1);
         root.addView(presetRow2);
 
-        // Individual 7.1 Channel Sliders
-        addSectionLabel(activity, root, "Individual 7.1 Speaker Levels (0% - 100%)");
+        // Individual 7.1 Channel Sliders (Tap label to select speaker + individual - / + / Test buttons)
+        addSectionLabel(activity, root, "All 8 Speakers · Individual Volume & Test");
         for (int i = 0; i < DolbyAudioEngine.SPEAKER_COUNT; i++) {
             final int chIdx = i;
             LinearLayout chRow = new LinearLayout(activity);
@@ -900,17 +1025,48 @@ public class DolbyDialogHelper {
             chRow.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            crLp.topMargin = UiHelper.dp(activity, 4);
+            crLp.topMargin = UiHelper.dp(activity, 5);
             chRow.setLayoutParams(crLp);
 
             TextView nameTv = new TextView(activity);
             nameTv.setText(DolbyAudioEngine.SPEAKER_CODES[i] + " · " + DolbyAudioEngine.SPEAKER_NAMES[i]);
             nameTv.setTextColor(UiHelper.TEXT_SECONDARY);
-            nameTv.setTextSize(11);
+            nameTv.setTextSize(10.5f);
             nameTv.setSingleLine(true);
             nameTv.setLayoutParams(new LinearLayout.LayoutParams(
-                    UiHelper.dp(activity, 128), ViewGroup.LayoutParams.WRAP_CONTENT));
+                    UiHelper.dp(activity, 112), ViewGroup.LayoutParams.WRAP_CONTENT));
+            nameTv.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectedCh[0] = chIdx;
+                    stageView.setSelectedChannel(chIdx);
+                    refreshAllUi.run();
+                }
+            });
             chRow.addView(nameTv);
+
+            TextView minusBtn = new TextView(activity);
+            minusBtn.setText("-");
+            minusBtn.setGravity(Gravity.CENTER);
+            minusBtn.setTextSize(12);
+            minusBtn.setTypeface(null, Typeface.BOLD);
+            minusBtn.setTextColor(UiHelper.TEXT_PRIMARY);
+            minusBtn.setBackground(UiHelper.borderedRectPx(
+                    activity, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 7));
+            minusBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                    UiHelper.dp(activity, 24), UiHelper.dp(activity, 24)));
+            minusBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectedCh[0] = chIdx;
+                    stageView.setSelectedChannel(chIdx);
+                    int next = Math.max(0, engine.getSpeakerLevel(chIdx) - 10);
+                    engine.setSpeakerLevel(chIdx, next);
+                    refreshAllUi.run();
+                    if (onChanged != null) onChanged.run();
+                }
+            });
+            chRow.addView(minusBtn);
 
             SeekBar bar = new SeekBar(activity);
             bar.setMax(100);
@@ -919,21 +1075,68 @@ public class DolbyDialogHelper {
             spkBars[i] = bar;
             chRow.addView(bar);
 
+            TextView plusBtn = new TextView(activity);
+            plusBtn.setText("+");
+            plusBtn.setGravity(Gravity.CENTER);
+            plusBtn.setTextSize(12);
+            plusBtn.setTypeface(null, Typeface.BOLD);
+            plusBtn.setTextColor(UiHelper.TEXT_PRIMARY);
+            plusBtn.setBackground(UiHelper.borderedRectPx(
+                    activity, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 7));
+            plusBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                    UiHelper.dp(activity, 24), UiHelper.dp(activity, 24)));
+            plusBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectedCh[0] = chIdx;
+                    stageView.setSelectedChannel(chIdx);
+                    int next = Math.min(100, engine.getSpeakerLevel(chIdx) + 10);
+                    engine.setSpeakerLevel(chIdx, next);
+                    refreshAllUi.run();
+                    if (onChanged != null) onChanged.run();
+                }
+            });
+            chRow.addView(plusBtn);
+
             final TextView pctTv = new TextView(activity);
             pctTv.setTextColor(UiHelper.ACCENT);
-            pctTv.setTextSize(11);
+            pctTv.setTextSize(10.5f);
             pctTv.setGravity(Gravity.END);
             pctTv.setLayoutParams(new LinearLayout.LayoutParams(
-                    UiHelper.dp(activity, 40), ViewGroup.LayoutParams.WRAP_CONTENT));
+                    UiHelper.dp(activity, 36), ViewGroup.LayoutParams.WRAP_CONTENT));
             spkPctTvs[i] = pctTv;
             chRow.addView(pctTv);
+
+            TextView chTestBtn = new TextView(activity);
+            chTestBtn.setText("\u25B6");
+            chTestBtn.setGravity(Gravity.CENTER);
+            chTestBtn.setTextSize(9.5f);
+            chTestBtn.setTextColor(UiHelper.ACCENT);
+            chTestBtn.setBackground(UiHelper.borderedRectPx(
+                    activity, UiHelper.BG_ELEVATED, UiHelper.ACCENT_DIM, 1, 7));
+            LinearLayout.LayoutParams ctLp = new LinearLayout.LayoutParams(
+                    UiHelper.dp(activity, 24), UiHelper.dp(activity, 24));
+            ctLp.leftMargin = UiHelper.dp(activity, 4);
+            chTestBtn.setLayoutParams(ctLp);
+            chTestBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectedCh[0] = chIdx;
+                    stageView.setSelectedChannel(chIdx);
+                    refreshAllUi.run();
+                    playSpeakerTestChime(activity, chIdx, engine.getSpeakerLevel(chIdx));
+                }
+            });
+            chRow.addView(chTestBtn);
 
             bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override
                 public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                     if (fromUser) {
+                        selectedCh[0] = chIdx;
+                        stageView.setSelectedChannel(chIdx);
                         engine.setSpeakerLevel(chIdx, progress);
-                        syncSpeakerUi(activity, engine, stageView, spkBars, spkPctTvs, presetBtns, subTv);
+                        refreshAllUi.run();
                         if (onChanged != null) onChanged.run();
                     }
                 }
@@ -943,7 +1146,7 @@ public class DolbyDialogHelper {
             root.addView(chRow);
         }
 
-        syncSpeakerUi(activity, engine, stageView, spkBars, spkPctTvs, presetBtns, subTv);
+        refreshAllUi.run();
 
         LinearLayout btnRow = new LinearLayout(activity);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -964,7 +1167,7 @@ public class DolbyDialogHelper {
             @Override
             public void onClick(View v) {
                 engine.resetSpeakers();
-                syncSpeakerUi(activity, engine, stageView, spkBars, spkPctTvs, presetBtns, subTv);
+                refreshAllUi.run();
                 if (onChanged != null) onChanged.run();
             }
         });
@@ -1006,10 +1209,32 @@ public class DolbyDialogHelper {
             SeekBar[] spkBars,
             TextView[] spkPctTvs,
             TextView[] presetBtns,
-            TextView subTv) {
+            TextView subTv,
+            int selectedCh,
+            TextView focusTitleTv,
+            TextView focusPctTv,
+            SeekBar focusBar,
+            TextView focusHintTv) {
         String activePreset = engine.getSpeakerPreset();
-        subTv.setText(engine.getSpeakerSummary() + " • Tap any speaker around you to mute/unmute");
+        subTv.setText(engine.getSpeakerSummary() + " • Tap any speaker in room to select & control");
         if (stageView != null) stageView.invalidate();
+        if (selectedCh >= 0 && selectedCh < DolbyAudioEngine.SPEAKER_COUNT) {
+            int fLvl = engine.getSpeakerLevel(selectedCh);
+            focusTitleTv.setText(DolbyAudioEngine.SPEAKER_CODES[selectedCh]
+                    + " · " + DolbyAudioEngine.SPEAKER_NAMES[selectedCh]);
+            focusPctTv.setText(fLvl > 0 ? fLvl + "%" : "MUTED");
+            focusPctTv.setTextColor(fLvl > 0 ? UiHelper.ACCENT : UiHelper.TEXT_SECONDARY);
+            if (focusBar.getProgress() != fLvl) focusBar.setProgress(fLvl);
+            String hint;
+            if (selectedCh == 2) hint = "Controls clear vocal & dialogue presence (450Hz-3.5kHz)";
+            else if (selectedCh == 3) hint = "Controls deep sub-bass punch (<=180Hz + Bass Boost)";
+            else if (selectedCh == 0 || selectedCh == 4 || selectedCh == 6) {
+                hint = "Shapes Left acoustic field & surround projection";
+            } else {
+                hint = "Shapes Right acoustic field & surround projection";
+            }
+            focusHintTv.setText(hint);
+        }
         for (int i = 0; i < DolbyAudioEngine.SPEAKER_COUNT; i++) {
             int lvl = engine.getSpeakerLevel(i);
             boolean active = lvl > 0;
@@ -1030,6 +1255,87 @@ public class DolbyDialogHelper {
                     ? UiHelper.roundRectPx(a, UiHelper.ACCENT, 18)
                     : UiHelper.borderedRectPx(a, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 18));
         }
+    }
+
+    /** Synthesize a localized stereo chime/thump for an individual 7.1 speaker at its current volume. */
+    private static void playSpeakerTestChime(final Context ctx, final int chIdx, final int levelPct) {
+        if (levelPct <= 0) {
+            Toast.makeText(ctx, DolbyAudioEngine.SPEAKER_CODES[chIdx]
+                    + " is muted (0%) — raise slider to hear test", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                AudioTrack track = null;
+                try {
+                    int sr = 44100;
+                    int frames = (int) (sr * 0.42f);
+                    short[] pcm = new short[frames * 2];
+                    float gain = Math.max(0.05f, Math.min(1f, (float) Math.pow(levelPct / 100f, 1.15)));
+
+                    // Stereo pan weights matched cleanly to physical 7.1 speaker placement
+                    float panL = 0.7f, panR = 0.7f;
+                    double fStart = 520.0, fEnd = 780.0;
+                    boolean pulse = false;
+                    if (chIdx == 0) { panL = 1.0f; panR = 0.06f; fStart = 440; fEnd = 660; }
+                    else if (chIdx == 1) { panL = 0.06f; panR = 1.0f; fStart = 440; fEnd = 660; }
+                    else if (chIdx == 2) { panL = 0.85f; panR = 0.85f; fStart = 540; fEnd = 810; }
+                    else if (chIdx == 3) { panL = 0.95f; panR = 0.95f; fStart = 92; fEnd = 52; }
+                    else if (chIdx == 4) { panL = 1.0f; panR = 0.0f; fStart = 760; fEnd = 1040; }
+                    else if (chIdx == 5) { panL = 0.0f; panR = 1.0f; fStart = 760; fEnd = 1040; }
+                    else if (chIdx == 6) { panL = 1.0f; panR = 0.0f; fStart = 620; fEnd = 900; pulse = true; }
+                    else if (chIdx == 7) { panL = 0.0f; panR = 1.0f; fStart = 620; fEnd = 900; pulse = true; }
+
+                    double phase = 0.0;
+                    for (int i = 0; i < frames; i++) {
+                        float t = (float) i / frames;
+                        float env = (t < 0.08f) ? (t / 0.08f) : (float) Math.pow(1.0 - (t - 0.08f) / 0.92f, 1.35);
+                        if (pulse && t > 0.36f && t < 0.48f) env *= 0.15f;
+                        double freq = fStart + (fEnd - fStart) * t;
+                        phase += (2.0 * Math.PI * freq) / sr;
+                        double wave = Math.sin(phase) * (chIdx == 3 ? 0.95 : 0.72)
+                                + (chIdx == 3 ? Math.sin(phase * 0.5) * 0.25 : Math.sin(phase * 2.0) * 0.16);
+                        float sample = (float) (wave * env * gain * 21000.0);
+                        pcm[i * 2] = (short) Math.max(-32767, Math.min(32767, Math.round(sample * panL)));
+                        pcm[i * 2 + 1] = (short) Math.max(-32767, Math.min(32767, Math.round(sample * panR)));
+                    }
+
+                    int minBuf = AudioTrack.getMinBufferSize(
+                            sr, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
+                    int bufBytes = Math.max(minBuf, pcm.length * 2);
+                    if (Build.VERSION.SDK_INT >= 23) {
+                        track = new AudioTrack.Builder()
+                                .setAudioAttributes(new AudioAttributes.Builder()
+                                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                        .build())
+                                .setAudioFormat(new AudioFormat.Builder()
+                                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                        .setSampleRate(sr)
+                                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                                        .build())
+                                .setBufferSizeInBytes(bufBytes)
+                                .setTransferMode(AudioTrack.MODE_STATIC)
+                                .build();
+                    } else {
+                        track = new AudioTrack(
+                                AudioManager.STREAM_MUSIC, sr,
+                                AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT,
+                                bufBytes, AudioTrack.MODE_STATIC);
+                    }
+                    track.write(pcm, 0, pcm.length);
+                    track.play();
+                    Thread.sleep(460);
+                } catch (Throwable ignored) {
+                } finally {
+                    if (track != null) {
+                        try { track.stop(); } catch (Throwable ignored) {}
+                        try { track.release(); } catch (Throwable ignored) {}
+                    }
+                }
+            }
+        }).start();
     }
 
     /**
@@ -1058,6 +1364,7 @@ public class DolbyDialogHelper {
         private final SpeakerTapCb tapCb;
         private final float density;
         private float animPhase = 0f;
+        private int selectedChannel = 0;
 
         private final float[] spkX = new float[DolbyAudioEngine.SPEAKER_COUNT];
         private final float[] spkY = new float[DolbyAudioEngine.SPEAKER_COUNT];
@@ -1093,6 +1400,11 @@ public class DolbyDialogHelper {
         }
 
         private float dp(float v) { return v * density; }
+
+        void setSelectedChannel(int ch) {
+            this.selectedChannel = ch;
+            invalidate();
+        }
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
@@ -1213,6 +1525,14 @@ public class DolbyDialogHelper {
                     }
                 }
 
+                // Highlight selected speaker with glowing selection halo
+                boolean isSel = (i == selectedChannel);
+                if (isSel) {
+                    ringPaint.setStrokeWidth(dp(2.0f));
+                    ringPaint.setColor(Color.argb(215, 251, 191, 36));
+                    canvas.drawCircle(sx, sy, dp(16f), ringPaint);
+                }
+
                 // Draw speaker box + horn cone aimed directly at seated listener
                 canvas.save();
                 canvas.translate(sx, sy);
@@ -1223,8 +1543,8 @@ public class DolbyDialogHelper {
                 canvas.drawRoundRect(boxRect, dp(2.5f), dp(2.5f), speakerPaint);
 
                 speakerPaint.setStyle(Paint.Style.STROKE);
-                speakerPaint.setStrokeWidth(dp(1.5f));
-                speakerPaint.setColor(spkColor);
+                speakerPaint.setStrokeWidth(dp(isSel ? 2.2f : 1.5f));
+                speakerPaint.setColor(isSel ? Color.parseColor("#FBBF24") : spkColor);
                 canvas.drawRoundRect(boxRect, dp(2.5f), dp(2.5f), speakerPaint);
 
                 conePath.reset();
@@ -1239,13 +1559,25 @@ public class DolbyDialogHelper {
                 canvas.drawPath(conePath, speakerPaint);
                 canvas.restore();
 
-                // Speaker label + percentage
+                // Speaker label + percentage + mini volume bar right on each speaker
                 textPaint.setTextSize(dp(9.5f));
-                textPaint.setColor(active ? Color.WHITE : Color.parseColor("#64748B"));
-                float lblOffY = (sy < cy - ry * 0.45f) ? -dp(13f) : dp(19f);
+                textPaint.setColor(isSel ? Color.parseColor("#FDE68A") : (active ? Color.WHITE : Color.parseColor("#64748B")));
+                float lblOffY = (sy < cy - ry * 0.45f) ? -dp(15f) : dp(19f);
                 String lbl = (isSub ? "SUB" : DolbyAudioEngine.SPEAKER_CODES[i])
                         + " " + (active ? lvl + "%" : "OFF");
                 canvas.drawText(lbl, sx, sy + lblOffY, textPaint);
+
+                float barW = dp(24f);
+                float barY = sy + lblOffY + dp(3f);
+                speakerPaint.setStyle(Paint.Style.FILL);
+                speakerPaint.setColor(Color.argb(120, 30, 41, 59));
+                boxRect.set(sx - barW * 0.5f, barY, sx + barW * 0.5f, barY + dp(2.5f));
+                canvas.drawRoundRect(boxRect, dp(1.2f), dp(1.2f), speakerPaint);
+                if (lvl > 0) {
+                    speakerPaint.setColor(isSel ? Color.parseColor("#FBBF24") : spkColor);
+                    boxRect.set(sx - barW * 0.5f, barY, sx - barW * 0.5f + barW * (lvl / 100f), barY + dp(2.5f));
+                    canvas.drawRoundRect(boxRect, dp(1.2f), dp(1.2f), speakerPaint);
+                }
             }
 
             // Seated Listener Graphic in Center (Chair + Shoulders + Head + Headphones facing Screen)
