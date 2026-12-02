@@ -197,7 +197,7 @@ public class MusicPlaybackService extends Service {
                         float panL = Math.max(0.02f, Math.min(1.0f, (float) Math.pow(s, 1.45) * depth));
                         float panR = Math.max(0.02f, Math.min(1.0f, (float) Math.pow(1.0f - s, 1.45) * depth));
                         atmosEngine.setSpatialPan(panL, panR);
-                        atmosEngine.applySpeakerBalance(mediaPlayer);
+                        atmosEngine.applyPanBalanceOnly(mediaPlayer);
                     }
                 } catch (Throwable ignored) {}
             }

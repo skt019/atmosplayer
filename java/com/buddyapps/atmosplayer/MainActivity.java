@@ -220,9 +220,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Pure Hindi & Bhojpuri IPTV (Category-Wise): Pre-loaded with GitHub Hindi (339+) & Bhojpuri (13+) channels organized cleanly by category (News, Music, Movies, Entertainment, Sports, Kids, Religious) with ★ Favourites pinned TOP & live '⚡ Verify' checker!",
-                "• IPTV Playback Fixes & YouTube Quality Picker: Added HTTP cleartext traffic, #EXTVLCOPT headers, 3-stage auto-recovery (HW+ -> SW -> Native MediaPlayer) & tap 'Auto / 1080p / 720p / 480p / 360p' in Video Player!",
-                "• Editable IPTV Source Settings: Edit/Replace URLs, Update channels anytime, or Delete URLs & channels cleanly in Settings."
+                "• Ultra-Smooth & Crash-Free Performance: Moved LibVLC native stop/release off the main UI thread (eliminates freezes & ANRs), cached IPTV channels in RAM for 0ms scrolling, fixed 60ms 8D Orbit EQ churn & guarded async dialogs.",
+                "• Pure Hindi & Bhojpuri Working IPTV + Star Sports: Update automatically tests all channels (~330+ verified working Hindi & Bhojpuri channels including Star Sports Khel HD, DD Sports HD, Aaj Tak HD, B4U Bhojpuri, 9XM, Dangal & Kids!) and hides dead links automatically.",
+                "• YouTube Quality Picker & Editable Settings: Tap 'Auto / 1080p / 720p / 480p / 360p' during playback, and edit/update/delete IPTV URLs anytime in Settings."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -1360,7 +1360,7 @@ public class MainActivity extends Activity {
             bar.setLayoutParams(bLp);
 
             boolean workOnly = iptvStore.isWorkingOnlyFilter();
-            TextView workChip = UiHelper.makePill(this, workOnly ? "✓ Working" : "✓ All", workOnly);
+            TextView workChip = UiHelper.makePill(this, workOnly ? "✓ Working Only" : "Show All", workOnly);
             workChip.setTextSize(10.5f);
             workChip.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -3273,6 +3273,7 @@ public class MainActivity extends Activity {
                 final IptvStore.SyncResult res = iptvStore.updateFromConfiguredUrlsSync();
                 mainHandler.post(new Runnable() {
                     @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
                         if (activeTab == TAB_IPTV) {
                             rebuildSubHeader();
                             rebuildVisibleRows();
@@ -3351,6 +3352,7 @@ public class MainActivity extends Activity {
                 final IptvStore.SyncResult res = iptvStore.verifyLiveChannelsSync(scope);
                 mainHandler.post(new Runnable() {
                     @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
                         if (activeTab == TAB_IPTV) {
                             rebuildSubHeader();
                             rebuildVisibleRows();

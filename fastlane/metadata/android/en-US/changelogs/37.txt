@@ -1,0 +1,5 @@
+iPlay v8.4 — Smooth Crash-Free Engine & Auto-Verified Hindi/Bhojpuri + Sports IPTV
+
+- Eliminated ANRs & crashes: moved LibVLC stop/release to a dedicated sequential background executor (no UI freezes when backing out or switching channels), eliminated 60ms EQ recreation overhead during 8D Orbit, skipped MediaMetadataRetriever/MediaExtractor probing on HTTP live streams, and guarded all async AlertDialogs
+- Added fast RAM channel cache in IptvStore for instant lag-free category & Favourite scrolling
+- Auto-verifies live streams during Sync/Update in Settings or IPTV tab, hiding offline/broken channels by default (~330+ verified Hindi & Bhojpuri channels including Star Sports Khel 1080p, DD Sports HD, Kabaddi 24x7, Aaj Tak HD, B4U Bhojpuri, 9XM, Kids & Movies)

@@ -471,6 +471,7 @@ public class SettingsActivity extends Activity {
                 final IptvStore.SyncResult res = iptvStore.updateFromConfiguredUrlsSync();
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
                         populateSettings();
                         Toast.makeText(SettingsActivity.this, res.message, Toast.LENGTH_LONG).show();
                     }

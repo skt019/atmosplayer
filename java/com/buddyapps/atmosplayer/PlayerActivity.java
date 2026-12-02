@@ -315,7 +315,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                 DolbyAudioEngine eng = activeAtmosEngine();
                 eng.setSpatial8dMode(true);
                 eng.setSpatialPan(panL, panR);
-                eng.applySpeakerBalance(mp);
+                eng.applyPanBalanceOnly(mp);
             }
             for (int i = 0; i < eqVisBars.length; i++) {
                 View b = eqVisBars[i];
@@ -2248,26 +2248,30 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         }
         MediaExtractor mex = new MediaExtractor();
         String foundPath = null;
-        try {
-            Uri u = Uri.parse(uriStr);
-            if ("file".equalsIgnoreCase(u.getScheme())) foundPath = u.getPath();
-            mex.setDataSource(this, u, null);
-            for (int i = 0; i < mex.getTrackCount(); i++) {
-                MediaFormat fmt = mex.getTrackFormat(i);
-                String mime = fmt.getString(MediaFormat.KEY_MIME);
-                if (mime != null && mime.startsWith("audio/")) {
-                    int sr = fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE) ? fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) : 0;
-                    int ch = fmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT) ? fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 0;
-                    int br = fmt.containsKey(MediaFormat.KEY_BIT_RATE) ? fmt.getInteger(MediaFormat.KEY_BIT_RATE) : 0;
-                    info.append("\nCodec: ").append(mime.replace("audio/", "").toUpperCase(Locale.US));
-                    if (sr > 0) info.append(" • ").append(sr).append(" Hz");
-                    if (ch > 0) info.append(" • ").append(ch == 2 ? "Stereo (2ch)" : (ch == 1 ? "Mono" : ch + "ch"));
-                    if (br > 0) info.append(" • ").append(br / 1000).append(" kbps");
-                    break;
+        if (!UniversalPlayer.isHttpStream(uriStr)) {
+            try {
+                Uri u = Uri.parse(uriStr);
+                if ("file".equalsIgnoreCase(u.getScheme())) foundPath = u.getPath();
+                mex.setDataSource(this, u, null);
+                for (int i = 0; i < mex.getTrackCount(); i++) {
+                    MediaFormat fmt = mex.getTrackFormat(i);
+                    String mime = fmt.getString(MediaFormat.KEY_MIME);
+                    if (mime != null && mime.startsWith("audio/")) {
+                        int sr = fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE) ? fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) : 0;
+                        int ch = fmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT) ? fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 0;
+                        int br = fmt.containsKey(MediaFormat.KEY_BIT_RATE) ? fmt.getInteger(MediaFormat.KEY_BIT_RATE) : 0;
+                        info.append("\nCodec: ").append(mime.replace("audio/", "").toUpperCase(Locale.US));
+                        if (sr > 0) info.append(" • ").append(sr).append(" Hz");
+                        if (ch > 0) info.append(" • ").append(ch == 2 ? "Stereo (2ch)" : (ch == 1 ? "Mono" : ch + "ch"));
+                        if (br > 0) info.append(" • ").append(br / 1000).append(" kbps");
+                        break;
+                    }
                 }
+            } catch (Throwable ignored) {
+            } finally {
+                try { mex.release(); } catch (Throwable ignored) {}
             }
-        } catch (Throwable ignored) {
-        } finally {
+        } else {
             try { mex.release(); } catch (Throwable ignored) {}
         }
 
@@ -3278,11 +3282,11 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         hideSeekPreview();
         if (seekPreviewIv != null) seekPreviewIv.setImageDrawable(null);
         lastFetchedTargetMs = -1;
+        releasePlayer();
+        isPrepared = false;
         currentIndex = (index + queueUris.size()) % queueUris.size();
         refreshHeaderState();
         updateModeVisibility();
-        releasePlayer();
-        isPrepared = false;
 
         final boolean audio = isCurrentAudio();
         if (audio) {
@@ -3414,29 +3418,32 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
 
             @Override
             public void onError(UniversalPlayer p, String message) {
+                if (isFinishing() || isDestroyed() || mediaPlayer != p) return;
                 if (UniversalPlayer.isHttpStream(uriStr)) {
                     new Thread(new Runnable() {
                         @Override public void run() {
                             new IptvStore(PlayerActivity.this).markChannelResult(uriStr, false);
                         }
                     }).start();
-                    new AlertDialog.Builder(PlayerActivity.this)
-                            .setTitle("Channel Stream Offline")
-                            .setMessage("This channel did not respond (" + message + "). Try Software Decoder retry or skip to the next channel.")
-                            .setPositiveButton("Next Channel", new DialogInterface.OnClickListener() {
-                                @Override public void onClick(DialogInterface dialog, int which) {
-                                    playNext(true);
-                                }
-                            })
-                            .setNeutralButton("Retry (SW)", new DialogInterface.OnClickListener() {
-                                @Override public void onClick(DialogInterface dialog, int which) {
-                                    if (mediaPlayer != null) {
-                                        mediaPlayer.switchDecoderMode(UniversalPlayer.DECODER_SW);
+                    try {
+                        new AlertDialog.Builder(PlayerActivity.this)
+                                .setTitle("Channel Stream Offline")
+                                .setMessage("This channel did not respond (" + message + "). Try Software Decoder retry or skip to the next channel.")
+                                .setPositiveButton("Next Channel", new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface dialog, int which) {
+                                        if (!isFinishing() && !isDestroyed()) playNext(true);
                                     }
-                                }
-                            })
-                            .setNegativeButton("Close", null)
-                            .show();
+                                })
+                                .setNeutralButton("Retry (SW)", new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface dialog, int which) {
+                                        if (!isFinishing() && !isDestroyed() && mediaPlayer != null) {
+                                            mediaPlayer.switchDecoderMode(UniversalPlayer.DECODER_SW);
+                                        }
+                                    }
+                                })
+                                .setNegativeButton("Close", null)
+                                .show();
+                    } catch (Throwable ignored) {}
                 } else {
                     Toast.makeText(PlayerActivity.this, message, Toast.LENGTH_SHORT).show();
                 }
@@ -4661,12 +4668,12 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
 
     private void requestVideoPreviewFrame(int targetMs) {
         if (currentIndex < 0 || currentIndex >= queueUris.size() || isCurrentAudio()) return;
+        final String uriStr = queueUris.get(currentIndex);
+        if (UniversalPlayer.isHttpStream(uriStr)) return;
         long now = System.currentTimeMillis();
         pendingPreviewMs = targetMs;
         if (previewWorkerRunning.get()) return;
         if (now - lastPreviewFetchMs < 85 && Math.abs(targetMs - lastFetchedTargetMs) < 1200) return;
-
-        final String uriStr = queueUris.get(currentIndex);
         previewWorkerRunning.set(true);
         previewExecutor.execute(new Runnable() {
             @Override

@@ -33,6 +33,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -99,6 +101,8 @@ public class UniversalPlayer {
 
     private static volatile LibVLC sharedLibVlc;
     private static volatile boolean vlcInitTried = false;
+    /** Sequential off-UI executor so native LibVLC stop/release never ANRs or races the UI thread. */
+    private static final ExecutorService CLEANUP_EXEC = Executors.newSingleThreadExecutor();
 
     public static synchronized boolean isVlcAvailable(Context ctx) {
         return getSharedLibVlc(ctx) != null;
@@ -1275,31 +1279,44 @@ public class UniversalPlayer {
 
     private void releaseInternalPlayers() {
         mainHandler.removeCallbacks(vlcStallWatchdog);
-        if (sysMp != null) {
-            try { if (sysMp.isPlaying()) sysMp.stop(); } catch (Throwable ignored) {}
-            try { sysMp.setSurface(null); } catch (Throwable ignored) {}
-            try { sysMp.release(); } catch (Throwable ignored) {}
-            sysMp = null;
-        }
-        if (vlcMp != null) {
-            try { vlcMp.setEventListener(null); } catch (Throwable ignored) {}
-            try { vlcMp.stop(); } catch (Throwable ignored) {}
+        final MediaPlayer oldSys = sysMp;
+        sysMp = null;
+        final org.videolan.libvlc.MediaPlayer oldVlc = vlcMp;
+        vlcMp = null;
+        final ParcelFileDescriptor oldPfd = vlcPfd;
+        vlcPfd = null;
+        final AssetFileDescriptor oldAfd = vlcAfd;
+        vlcAfd = null;
+        prepared = false;
+
+        if (oldVlc != null) {
+            try { oldVlc.setEventListener(null); } catch (Throwable ignored) {}
             try {
-                IVLCVout vout = vlcMp.getVLCVout();
+                IVLCVout vout = oldVlc.getVLCVout();
                 if (vout.areViewsAttached()) vout.detachViews();
             } catch (Throwable ignored) {}
-            try { vlcMp.release(); } catch (Throwable ignored) {}
-            vlcMp = null;
         }
-        if (vlcPfd != null) {
-            try { vlcPfd.close(); } catch (Throwable ignored) {}
-            vlcPfd = null;
+        if (oldSys != null || oldVlc != null || oldPfd != null || oldAfd != null) {
+            CLEANUP_EXEC.execute(new Runnable() {
+                @Override public void run() {
+                    if (oldSys != null) {
+                        try { if (oldSys.isPlaying()) oldSys.stop(); } catch (Throwable ignored) {}
+                        try { oldSys.setSurface(null); } catch (Throwable ignored) {}
+                        try { oldSys.release(); } catch (Throwable ignored) {}
+                    }
+                    if (oldVlc != null) {
+                        try { oldVlc.stop(); } catch (Throwable ignored) {}
+                        try { oldVlc.release(); } catch (Throwable ignored) {}
+                    }
+                    if (oldPfd != null) {
+                        try { oldPfd.close(); } catch (Throwable ignored) {}
+                    }
+                    if (oldAfd != null) {
+                        try { oldAfd.close(); } catch (Throwable ignored) {}
+                    }
+                }
+            });
         }
-        if (vlcAfd != null) {
-            try { vlcAfd.close(); } catch (Throwable ignored) {}
-            vlcAfd = null;
-        }
-        prepared = false;
     }
 
     public void release() {

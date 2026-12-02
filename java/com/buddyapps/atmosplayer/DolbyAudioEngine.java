@@ -245,6 +245,14 @@ public class DolbyAudioEngine {
         p.applyDolbyToVlcIfNeeded(this);
     }
 
+    /** Lightweight stereo/8D panning update without rebuilding LibVLC Equalizer (zero JNI lock churn). */
+    public void applyPanBalanceOnly(UniversalPlayer p) {
+        if (p == null) return;
+        float[] lr = computeSpeakerLrVolume();
+        p.setVolume(lr[0], lr[1]);
+        applyDynamicsChannelGain(lr[0], lr[1]);
+    }
+
     private volatile float spatialPanL = 1.0f;
     private volatile float spatialPanR = 1.0f;
     private volatile boolean spatial8dMode = false;
