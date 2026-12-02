@@ -36,12 +36,14 @@ import org.json.JSONObject;
  * Live-Stream verification, and per-channel Favourites pinned on top.
  */
 public class IptvStore {
-    public static final String DEFAULT_INDIA_M3U_URL = "https://iptv-org.github.io/iptv/countries/in.m3u";
+    public static final String DEFAULT_HINDI_M3U_URL = "https://iptv-org.github.io/iptv/languages/hin.m3u";
+    public static final String DEFAULT_BHOJPURI_M3U_URL = "https://iptv-org.github.io/iptv/languages/bho.m3u";
+    public static final String DEFAULT_INDIA_M3U_URL = DEFAULT_HINDI_M3U_URL;
     public static final String DEFAULT_STREAM_UA =
             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
 
     private static final String PREFS = "iplay_iptv_store";
-    private static final String KEY_SEEDED = "iptv_seeded_v2";
+    private static final String KEY_SEEDED = "iptv_seeded_hin_bho_v3";
     private static final String KEY_URLS = "iptv_source_urls";
     private static final String KEY_FAVS = "iptv_fav_urls";
     private static final String KEY_LAST_UPDATED_MS = "iptv_last_updated_ms";
@@ -87,13 +89,13 @@ public class IptvStore {
 
     private void ensureInitialSeed() {
         if (prefs.getBoolean(KEY_SEEDED, false)) return;
-        // Preserve URL/favourites if upgrading from v1
-        if (getSourceUrls().isEmpty() && !prefs.contains(KEY_URLS)) {
-            List<String> defUrls = new ArrayList<>();
-            defUrls.add(DEFAULT_INDIA_M3U_URL);
-            saveSourceUrls(defUrls);
+        List<String> existing = getSourceUrls();
+        // Upgrade untouched default URL list cleanly to Hindi + Bhojpuri feeds
+        boolean wasOldDefault = existing.isEmpty()
+                || (existing.size() == 1 && "https://iptv-org.github.io/iptv/countries/in.m3u".equals(existing.get(0)));
+        if (wasOldDefault) {
+            restoreDefaultIndiaSource();
         }
-        saveChannelCache(parseM3uText(STARTER_INDIA_M3U, true));
         prefs.edit().putBoolean(KEY_SEEDED, true).apply();
     }
 
@@ -159,11 +161,11 @@ public class IptvStore {
 
     public void restoreDefaultIndiaSource() {
         List<String> defUrls = new ArrayList<>();
-        defUrls.add(DEFAULT_INDIA_M3U_URL);
+        defUrls.add(DEFAULT_HINDI_M3U_URL);
+        defUrls.add(DEFAULT_BHOJPURI_M3U_URL);
         saveSourceUrls(defUrls);
-        if (loadAllRawChannels().isEmpty()) {
-            saveChannelCache(parseM3uText(STARTER_INDIA_M3U, true));
-        }
+        saveChannelCache(parseM3uText(STARTER_INDIA_M3U, true));
+        prefs.edit().putLong(KEY_LAST_UPDATED_MS, 0L).apply();
     }
 
     public long getLastUpdatedMs() {
@@ -596,7 +598,7 @@ public class IptvStore {
         } catch (Throwable ignored) {}
     }
 
-    // Verified working Indian live TV channels spanning News, Entertainment, Movies, Music, Sports, Kids & Religious
+    // Verified working Hindi & Bhojpuri live TV channels spanning News, Entertainment, Movies, Music, Sports, Kids & Religious
     private static final String STARTER_INDIA_M3U = "#EXTM3U\n"
             + "#EXTINF:-1 group-title=\"News\",Aaj Tak HD (1080p)\n"
             + "https://feeds.intoday.in/aajtak/api/aajtakhd/master.m3u8\n"
@@ -606,48 +608,30 @@ public class IptvStore {
             + "https://stream.ottlive.co.in/9plusnews/index.m3u8\n"
             + "#EXTINF:-1 group-title=\"News\",Aaj Ki Khabar (1080p)\n"
             + "https://stream.ottlive.co.in/aajkikhabar/index.m3u8\n"
-            + "#EXTINF:-1 group-title=\"News\",4TV News\n"
-            + "https://cdn.pishow.tv/ott/live/1007/master.m3u8\n"
-            + "#EXTINF:-1 group-title=\"News\",10 TV (720p)\n"
-            + "https://mumbai-edge.smartplaytv.in/10TV/index.m3u8\n"
-            + "#EXTINF:-1 group-title=\"News\",24 News\n"
-            + "https://mumt07.tangotv.in/zHjX9OFlTWENTYFOURNEWS/index.m3u8\n"
-            + "#EXTINF:-1 group-title=\"News\",99TV (720p)\n"
-            + "https://cdn.pishow.tv/ott/live/1211/master.m3u8\n"
             + "#EXTINF:-1 group-title=\"Music\",9XM (1080p)\n"
             + "https://wiselp.wiseplayout.com/9XM/master.m3u8\n"
             + "#EXTINF:-1 group-title=\"Music\",9X Jalwa (1080p)\n"
             + "https://wiselp.wiseplayout.com/9X_Jalwa/master.m3u8\n"
             + "#EXTINF:-1 group-title=\"Music\",9X Tashan (1080p)\n"
             + "https://amg01281-9xmediapvtltd-9xtashan-samsungin-xz1sd.amagi.tv/playlist/amg01281-9xmediapvtltd-9xtashan-samsungin/playlist.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Music\",9X Jhakaas (1080p)\n"
-            + "https://amg01281-9xmediapvtltd-9xjhakaas-samsungin-ci2cs.amagi.tv/playlist/amg01281-9xmediapvtltd-9xjhakaas-samsungin/playlist.m3u8\n"
             + "#EXTINF:-1 group-title=\"Music\",7X Music (1080p)\n"
             + "https://7xshreeshyam.akamaized.net/7XPunjabi/index.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Music\",7S Music\n"
-            + "https://cdn.pishow.tv/ott/live/1257/master.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Music\",Aaryaa TV (1080p)\n"
-            + "https://stream.ottlive.co.in/aryatvtamil/index.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Entertainment\",Asianet HD (1080p)\n"
-            + "https://da86m1sqpm3o0.cloudfront.net/28072023/smil:starasianet.smil/chunklist_b1928000.m3u8\n"
             + "#EXTINF:-1 group-title=\"Entertainment\",Big Magic (576p)\n"
             + "http://103.175.73.12:8080/live/13/13_0.m3u8\n"
             + "#EXTINF:-1 group-title=\"Entertainment\",Bollywood Masala (1080p)\n"
             + "https://lamhas.net/bollywoodmasala/index.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Entertainment\",Aakaash Aath\n"
-            + "https://cdn.pishow.tv/ott/live/969/master.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Entertainment\",Amrita TV (720p)\n"
-            + "https://ddash74r36xqp.cloudfront.net/master.m3u8\n"
+            + "#EXTINF:-1 group-title=\"Entertainment\",Anjan TV Bhojpuri (720p)\n"
+            + "https://anjan.vstream.online/anjanorg/ngrp:anjan_hdall/playlist.m3u8\n"
             + "#EXTINF:-1 group-title=\"Movies\",B4U Bhojpuri (1080p)\n"
             + "https://cdnb4u.wiseplayout.com/B4U_Bhojpuri/master.m3u8\n"
+            + "#EXTINF:-1 group-title=\"Movies\",B4U Bhojpuri Plus (1080p)\n"
+            + "https://cc-t2mudtkmuz4wb.akamaized.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-t2mudtkmuz4wb/B4U_Bhojpuri/master.m3u8\n"
             + "#EXTINF:-1 group-title=\"Movies\",Anmol Cinema (576p)\n"
             + "http://103.175.73.12:8080/live/271/271_0.m3u8\n"
             + "#EXTINF:-1 group-title=\"Movies\",Anmol Cinema 2 (576p)\n"
             + "http://103.175.73.12:8080/live/257/257_0.m3u8\n"
             + "#EXTINF:-1 group-title=\"Movies\",All Time Movies (576p)\n"
             + "https://fta.ektv.in/live/54/54_0.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Movies\",Alankar TV (720p)\n"
-            + "https://livetv.tarangplus.in/alankar-origin/live/playlist.m3u8\n"
             + "#EXTINF:-1 group-title=\"Sports\",DD Sports HD (1080p)\n"
             + "https://cdn.pishow.tv/ott/live/1161/master.m3u8\n"
             + "#EXTINF:-1 group-title=\"Sports\",DD Sports (1080p)\n"
@@ -662,8 +646,6 @@ public class IptvStore {
             + "https://cc-szrmqvu8zkg16.akamaized.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-szrmqvu8zkg16/greengold/stream/grngld/playlist.m3u8\n"
             + "#EXTINF:-1 group-title=\"Kids\",Epic Kids Digital (1080p)\n"
             + "https://cc-t8lqe1o99pszu.akamaized.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-t8lqe1o99pszu/playlist.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Kids\",Chithiram (576p)\n"
-            + "https://cdn.pishow.tv/ott/live/1243/master.m3u8\n"
             + "#EXTINF:-1 group-title=\"Religious\",Aastha HD (720p)\n"
             + "https://aasthaott.akamaized.net/110923/smil:aasthatv.smil/index.m3u8\n"
             + "#EXTINF:-1 group-title=\"Religious\",Aastha Bhajan (720p)\n"

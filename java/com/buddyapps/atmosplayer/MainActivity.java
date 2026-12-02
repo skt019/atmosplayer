@@ -220,9 +220,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• IPTV Fixes & Category-Wise Layout: Added Android cleartext HTTP stream support, custom #EXTVLCOPT User-Agent/Referrer headers, 3-stage auto-recovery (LibVLC HW+ -> SW -> Native MediaPlayer), live '⚡ Verify' checker & organized Category Folders (News, Music, Movies, Entertainment, Sports, Kids, Religious) with ★ Favourites pinned at TOP!",
-                "• YouTube-Style Video Quality Picker: Tap the new Quality badge ('Auto / 1080p / 720p / 480p / 360p') on the Video Player bar to switch HLS stream resolutions or quality tiers anytime!",
-                "• Vector Video HUD + 360° 8D Orbit: Polished vector player controls & persistent circular 8D spatial panning."
+                "• Pure Hindi & Bhojpuri IPTV (Category-Wise): Pre-loaded with GitHub Hindi (339+) & Bhojpuri (13+) channels organized cleanly by category (News, Music, Movies, Entertainment, Sports, Kids, Religious) with ★ Favourites pinned TOP & live '⚡ Verify' checker!",
+                "• IPTV Playback Fixes & YouTube Quality Picker: Added HTTP cleartext traffic, #EXTVLCOPT headers, 3-stage auto-recovery (HW+ -> SW -> Native MediaPlayer) & tap 'Auto / 1080p / 720p / 480p / 360p' in Video Player!",
+                "• Editable IPTV Source Settings: Edit/Replace URLs, Update channels anytime, or Delete URLs & channels cleanly in Settings."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);

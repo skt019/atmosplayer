@@ -1,0 +1,6 @@
+iPlay v8.3 — Hindi & Bhojpuri IPTV Only, Stream Fixes & YouTube Quality Picker
+
+- Switched default GitHub IPTV feeds cleanly to pure Hindi (iptv-org/languages/hin.m3u) & Bhojpuri (iptv-org/languages/bho.m3u) playlists (~350 Hindi & Bhojpuri channels), editable/updatable/deletable anytime in Settings
+- Organized IPTV Category-wise (News, Entertainment, Music, Movies, Sports, Kids, Religious) with ★ Favourites pinned right at the TOP and live '⚡ Verify' stream tester
+- Fixed IPTV playback with Android cleartext HTTP traffic support, #EXTVLCOPT User-Agent/Referrer extraction & 3-stage auto-recovery (LibVLC HW+ -> SW -> Native MediaPlayer)
+- Added YouTube-style Video Quality Picker (Auto, 1080p, 720p, 480p, 360p, 240p) parsing HLS variants directly inside the Video Player

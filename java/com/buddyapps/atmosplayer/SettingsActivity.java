@@ -342,8 +342,8 @@ public class SettingsActivity extends Activity {
                 new Runnable() {
                     @Override public void run() { confirmDeleteIptvSettings(); }
                 });
-        addActionRow("Restore Default GitHub India IPTV",
-                IptvStore.DEFAULT_INDIA_M3U_URL,
+        addActionRow("Restore Default Hindi & Bhojpuri IPTV",
+                "Hindi + Bhojpuri GitHub iptv-org feeds",
                 new Runnable() {
                     @Override public void run() {
                         iptvStore.restoreDefaultIndiaSource();
