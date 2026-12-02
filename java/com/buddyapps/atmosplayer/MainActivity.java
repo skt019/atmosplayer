@@ -222,9 +222,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Auto-Sync Live Music Player: Whatever song is playing in iPlay Music Player now shares & syncs automatically across connected phones (Next, Prev, Play/Pause & Seek sync in real time) — quick '📡 Sync Share' chip added inside Music Player too!",
-                "• Dual-Mode Sync Engine (Wi-Fi/Hotspot + Bluetooth iPlay Mesh): Upgraded Wi-Fi/Hotspot discovery with MulticastLock & active DHCP gateway probing, PLUS true multi-phone Bluetooth RFCOMM piconet sync so phones play the exact same song purely over Bluetooth with no Wi-Fi needed.",
-                "• Back Navigation History + Full-Screen Stretch: Smart step-by-step tab history on Back press and zero-crop edge-to-edge video stretch."
+                "• Prism-TV Powered Hindi & Bhojpuri IPTV + Official Channel Logos: Syncs directly with Prism-TV's iptv-org API engine for Hindi, Bhojpuri & Sports live TV channels and renders crisp official channel logos right in front of every channel!",
+                "• Clean Video Player vs IPTV Quality Switcher: YouTube-style 1080p/720p/480p/360p resolution switcher now appears exclusively on Live IPTV streams — removed from local phone video playback for a cleaner cinema UI.",
+                "• Live Auto-Sync Music Share: Mirrors Music Player automatically across connected phones over Wi-Fi/Hotspot & Bluetooth RFCOMM."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -2635,7 +2635,9 @@ public class MainActivity extends Activity {
 
         private class IptvHolder {
             LinearLayout wrapper;
-            TextView icon;
+            FrameLayout logoTile;
+            TextView logoMono;
+            ImageView logoIv;
             TextView nameTv;
             TextView favBadge;
             TextView liveBadge;
@@ -2661,14 +2663,26 @@ public class MainActivity extends Activity {
                 h.wrapper.setPadding(0, UiHelper.dp(MainActivity.this, 4), 0, UiHelper.dp(MainActivity.this, 4));
                 h.wrapper.addView(card);
 
-                h.icon = new TextView(MainActivity.this);
-                h.icon.setText("📺");
-                h.icon.setTextSize(20);
-                h.icon.setGravity(Gravity.CENTER);
-                h.icon.setBackground(UiHelper.roundRectPx(MainActivity.this, UiHelper.ACCENT_DIM, 10));
-                h.icon.setLayoutParams(new LinearLayout.LayoutParams(
-                        UiHelper.dp(MainActivity.this, 44), UiHelper.dp(MainActivity.this, 44)));
-                card.addView(h.icon);
+                h.logoTile = new FrameLayout(MainActivity.this);
+                h.logoTile.setBackground(UiHelper.roundRectPx(MainActivity.this, Color.parseColor("#F3F3F7"), 10));
+                h.logoTile.setLayoutParams(new LinearLayout.LayoutParams(
+                        UiHelper.dp(MainActivity.this, 56), UiHelper.dp(MainActivity.this, 40)));
+
+                h.logoMono = new TextView(MainActivity.this);
+                h.logoMono.setTextSize(14);
+                h.logoMono.setTypeface(null, Typeface.BOLD);
+                h.logoMono.setGravity(Gravity.CENTER);
+                h.logoTile.addView(h.logoMono, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                h.logoIv = new ImageView(MainActivity.this);
+                h.logoIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                int lpPad = UiHelper.dp(MainActivity.this, 4);
+                h.logoIv.setPadding(lpPad, lpPad, lpPad, lpPad);
+                h.logoTile.addView(h.logoIv, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                card.addView(h.logoTile);
 
                 LinearLayout col = new LinearLayout(MainActivity.this);
                 col.setOrientation(LinearLayout.VERTICAL);
@@ -2755,6 +2769,7 @@ public class MainActivity extends Activity {
             }
 
             h.boundChannel = ch;
+            IptvLogoLoader.loadLogo(MainActivity.this, ch.name, ch.logo, h.logoIv, h.logoMono);
             h.nameTv.setText(ch.name);
             h.favBadge.setVisibility(ch.isFavourite ? View.VISIBLE : View.GONE);
             if (ch.verifiedLive == 1) {

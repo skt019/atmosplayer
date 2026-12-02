@@ -1,0 +1,4 @@
+iPlay v8.7:
+- Prism-TV iptv-org API Sync: Always pulls the latest Hindi & Bhojpuri live TV channel updates + official HD channel logos cleanly in every IPTV row.
+- IPTV-Only Video Resolution Switcher: Video quality/resolution option (1080p/720p/480p/360p) now shows strictly for Live IPTV streams and is hidden for local phone videos.
+- Keeps Auto-Sync Music Share (Wi-Fi/Hotspot + Bluetooth RFCOMM), Tab Back History, Full-Screen Stretch & Private PIN Vault.

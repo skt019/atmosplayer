@@ -147,6 +147,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private TextView topFavBtn;
     private TextView decoderChipTv;
     private TextView qualityChipTv;
+    private TextView quickQualityChipTv;
     private int selectedQualityHeight = 0;
     private final List<UniversalPlayer.StreamVariant> currentStreamVariants = new ArrayList<>();
     private TextView musicCodecPillTv;
@@ -1472,9 +1473,10 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         vqRow.setOrientation(LinearLayout.HORIZONTAL);
         vqRow.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 2),
                 UiHelper.dp(this, 10), UiHelper.dp(this, 2));
-        vqRow.addView(makeKmpChip("📺 Quality", new View.OnClickListener() {
+        quickQualityChipTv = makeKmpChip("📺 Quality", new View.OnClickListener() {
             @Override public void onClick(View v) { showVideoQualityDialog(); }
-        }));
+        });
+        vqRow.addView(quickQualityChipTv);
         vqRow.addView(makeKmpChip("🔍 Zoom", new View.OnClickListener() {
             @Override public void onClick(View v) { showZoomMirrorDialog(); }
         }));
@@ -1891,7 +1893,9 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             menu.getMenu().add(0, 17, 7, "📂  Load Subtitle (.srt/.ass)");
             menu.getMenu().add(0, 18, 7, "🔄  Subtitle & Audio Delay Sync");
             menu.getMenu().add(0, 19, 7, "📑  Video Chapters");
-            menu.getMenu().add(0, 22, 7, "📺  Video Quality (" + (selectedQualityHeight > 0 ? selectedQualityHeight + "p" : "Auto") + ")");
+            if (isCurrentIptvStream()) {
+                menu.getMenu().add(0, 22, 7, "📺  Video Quality (" + (selectedQualityHeight > 0 ? selectedQualityHeight + "p" : "Auto") + ")");
+            }
         } else {
             menu.getMenu().add(0, 7, 1, "🎨  Studio Covers (25)");
             menu.getMenu().add(0, 13, 2, "🎛  Mood, Speed & Pitch");
@@ -3193,15 +3197,22 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         refreshFavIcon();
     }
 
+    private boolean isCurrentIptvStream() {
+        if (currentIndex < 0 || currentIndex >= queueUris.size()) return false;
+        return UniversalPlayer.isHttpStream(queueUris.get(currentIndex));
+    }
+
     private void updateModeVisibility() {
         boolean audio = isCurrentAudio();
+        boolean iptv = !audio && isCurrentIptvStream();
         videoTextureView.setVisibility(audio ? View.GONE : View.VISIBLE);
         musicCardView.setVisibility(audio ? View.VISIBLE : View.GONE);
         aspectBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
         if (pipBtn != null) pipBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
         if (topFavBtn != null) topFavBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
         if (decoderChipTv != null) decoderChipTv.setVisibility(audio ? View.GONE : View.VISIBLE);
-        if (qualityChipTv != null) qualityChipTv.setVisibility(audio ? View.GONE : View.VISIBLE);
+        if (qualityChipTv != null) qualityChipTv.setVisibility(iptv ? View.VISIBLE : View.GONE);
+        if (quickQualityChipTv != null) quickQualityChipTv.setVisibility(iptv ? View.VISIBLE : View.GONE);
         if (videoQuickBar != null) videoQuickBar.setVisibility((!audio && controlsVisible) ? View.VISIBLE : View.GONE);
         refreshFavIcon();
         if (bottomActionRow != null) bottomActionRow.setVisibility(audio ? View.GONE : View.VISIBLE);
@@ -3472,6 +3483,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         });
         selectedQualityHeight = 0;
         currentStreamVariants.clear();
+        updateModeVisibility();
         updateQualityChipLabel();
         mediaPlayer.openAndPrepareAsync(uriStr);
     }

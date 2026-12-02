@@ -42,8 +42,9 @@ public class IptvStore {
     public static final String DEFAULT_STREAM_UA =
             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
 
+    public static final String PRISM_API_MARKER = "prism-tv://iptv-org/hindi+bhojpuri";
     private static final String PREFS = "iplay_iptv_store";
-    private static final String KEY_SEEDED = "iptv_seeded_hin_bho_v3";
+    private static final String KEY_SEEDED = "iptv_seeded_hin_bho_v4";
     private static final String KEY_URLS = "iptv_source_urls";
     private static final String KEY_FAVS = "iptv_fav_urls";
     private static final String KEY_LAST_UPDATED_MS = "iptv_last_updated_ms";
@@ -92,11 +93,34 @@ public class IptvStore {
     private void ensureInitialSeed() {
         if (prefs.getBoolean(KEY_SEEDED, false)) return;
         List<String> existing = getSourceUrls();
-        // Upgrade untouched default URL list cleanly to Hindi + Bhojpuri + verified Sports
+        // Upgrade untouched default URL list cleanly to Prism-TV Hindi + Bhojpuri API & M3U feeds
         boolean wasOldDefault = existing.isEmpty()
-                || (existing.size() == 1 && "https://iptv-org.github.io/iptv/countries/in.m3u".equals(existing.get(0)));
+                || (existing.size() == 1 && "https://iptv-org.github.io/iptv/countries/in.m3u".equals(existing.get(0)))
+                || (existing.contains(DEFAULT_HINDI_M3U_URL) && existing.contains(DEFAULT_BHOJPURI_M3U_URL));
         if (wasOldDefault) {
             restoreDefaultIndiaSource();
+        } else {
+            // Backfill starter channel logos on existing cache without losing custom channels
+            List<Channel> cur = loadAllRawChannels();
+            HashMap<String, String> logoMap = new HashMap<>();
+            for (Channel st : parseM3uText(STARTER_INDIA_M3U, true)) {
+                if (st.logo != null && !st.logo.isEmpty()) {
+                    logoMap.put(st.url, st.logo);
+                    logoMap.put(PrismCatalogSync.normName(st.name), st.logo);
+                }
+            }
+            boolean changed = false;
+            for (Channel c : cur) {
+                if (c.logo == null || c.logo.isEmpty()) {
+                    String found = logoMap.get(c.url);
+                    if (found == null) found = logoMap.get(PrismCatalogSync.normName(c.name));
+                    if (found != null) {
+                        c.logo = found;
+                        changed = true;
+                    }
+                }
+            }
+            if (changed) saveChannelCache(cur);
         }
         if (!prefs.contains(KEY_WORKING_ONLY)) {
             prefs.edit().putBoolean(KEY_WORKING_ONLY, true).apply();
@@ -169,6 +193,7 @@ public class IptvStore {
 
     public void restoreDefaultIndiaSource() {
         List<String> defUrls = new ArrayList<>();
+        defUrls.add(PRISM_API_MARKER);
         defUrls.add(DEFAULT_HINDI_M3U_URL);
         defUrls.add(DEFAULT_BHOJPURI_M3U_URL);
         saveSourceUrls(defUrls);
@@ -330,9 +355,43 @@ public class IptvStore {
 
         List<Channel> merged = new ArrayList<>();
         LinkedHashSet<String> seenUrls = new LinkedHashSet<>();
+        HashMap<String, String> prismLogos = new HashMap<>();
         int okFeeds = 0;
         String lastErr = "";
+
+        // 1. Seed starter logo lookup
+        for (Channel st : parseM3uText(STARTER_INDIA_M3U, true)) {
+            if (st.logo != null && !st.logo.isEmpty()) {
+                prismLogos.put(PrismCatalogSync.normName(st.name), st.logo);
+            }
+        }
+
+        // 2. Sync Prism-TV iptv-org API database (Hindi + Bhojpuri + India channels + PNG Logos)
+        boolean usePrismApi = urls.contains(PRISM_API_MARKER)
+                || urls.contains(DEFAULT_HINDI_M3U_URL)
+                || urls.contains(DEFAULT_BHOJPURI_M3U_URL);
+        if (usePrismApi) {
+            try {
+                PrismCatalogSync.CatalogResult prismRes = PrismCatalogSync.fetchHindiBhojpuriCatalogSync();
+                if (prismRes != null) {
+                    prismLogos.putAll(prismRes.logoByNormalizedName);
+                    for (Channel ch : prismRes.channels) {
+                        if (ch.url != null && seenUrls.add(ch.url)) {
+                            Integer prev = oldVerified.get(ch.url);
+                            if (prev != null) ch.verifiedLive = prev;
+                            merged.add(ch);
+                        }
+                    }
+                    if (!prismRes.channels.isEmpty()) okFeeds++;
+                }
+            } catch (Throwable t) {
+                lastErr = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+            }
+        }
+
+        // 3. Also parse every configured / user-added M3U URL
         for (String srcUrl : urls) {
+            if (PRISM_API_MARKER.equals(srcUrl)) continue;
             try {
                 String body = fetchUrlFollowingRedirects(srcUrl, 5);
                 if (body != null && !body.isEmpty()) {
@@ -345,6 +404,10 @@ public class IptvStore {
                             else if (ch.name != null && ch.name.toLowerCase(Locale.US).contains("geo-blocked")) {
                                 ch.verifiedLive = 0;
                             }
+                            if ((ch.logo == null || ch.logo.isEmpty()) && ch.name != null) {
+                                String fallbackLogo = prismLogos.get(PrismCatalogSync.normName(ch.name));
+                                if (fallbackLogo != null) ch.logo = fallbackLogo;
+                            }
                             merged.add(ch);
                         }
                     }
@@ -355,11 +418,18 @@ public class IptvStore {
             }
         }
         if (okFeeds > 0 && !merged.isEmpty()) {
-            // Merge curated Star Sports Khel / Sports streams if user kept default feeds
+            // Merge curated Hindi/Bhojpuri/Sports starter streams with official PNG logos
             for (Channel st : parseM3uText(STARTER_INDIA_M3U, true)) {
-                if ("Sports".equalsIgnoreCase(st.group) && !seenUrls.contains(st.url)) {
+                if (!seenUrls.contains(st.url)) {
                     seenUrls.add(st.url);
                     merged.add(st);
+                }
+            }
+            // Backfill logos across all merged channels
+            for (Channel ch : merged) {
+                if ((ch.logo == null || ch.logo.isEmpty()) && ch.name != null) {
+                    String lg = prismLogos.get(PrismCatalogSync.normName(ch.name));
+                    if (lg != null) ch.logo = lg;
                 }
             }
             // Fast 24-thread probe so broken streams are flagged offline immediately during Update
@@ -678,56 +748,56 @@ public class IptvStore {
         } catch (Throwable ignored) {}
     }
 
-    // Verified working Hindi & Bhojpuri live TV channels spanning News, Entertainment, Movies, Music, Sports, Kids & Religious
+    // Verified working Hindi & Bhojpuri live TV channels with official PNG channel logos
     private static final String STARTER_INDIA_M3U = "#EXTM3U\n"
-            + "#EXTINF:-1 group-title=\"News\",Aaj Tak HD (1080p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://tvpnlogopus.samsungcloud.tv/platform/image/sourcelogo/vc/00/02/34/IN3800001ZH_20260325T012257SQUARE.png\" group-title=\"News\",Aaj Tak HD (1080p)\n"
             + "https://feeds.intoday.in/aajtak/api/aajtakhd/master.m3u8\n"
-            + "#EXTINF:-1 group-title=\"News\",Aaj Tak (720p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://tvpnlogopus.samsungcloud.tv/platform/image/sourcelogo/vc/00/02/34/IN3800001ZH_20260325T012257SQUARE.png\" group-title=\"News\",Aaj Tak (720p)\n"
             + "https://d1rc86nwwc9fag.cloudfront.net/vglive-sk-791258/master.m3u8\n"
             + "#EXTINF:-1 group-title=\"News\",9 Plus News (1080p)\n"
             + "https://stream.ottlive.co.in/9plusnews/index.m3u8\n"
             + "#EXTINF:-1 group-title=\"News\",Aaj Ki Khabar (1080p)\n"
             + "https://stream.ottlive.co.in/aajkikhabar/index.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Music\",9XM (1080p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://dtil.tmsimg.com/assets/s77447_ld_h15_aa.png?lock=720x540\" group-title=\"Music\",9XM (1080p)\n"
             + "https://wiselp.wiseplayout.com/9XM/master.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Music\",9X Jalwa (1080p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://i.imgur.com/qubgOi5.png\" group-title=\"Music\",9X Jalwa (1080p)\n"
             + "https://wiselp.wiseplayout.com/9X_Jalwa/master.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Music\",9X Tashan (1080p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://dtil.tmsimg.com/assets/s142504_ld_h15_aa.png?lock=720x540\" group-title=\"Music\",9X Tashan (1080p)\n"
             + "https://amg01281-9xmediapvtltd-9xtashan-samsungin-xz1sd.amagi.tv/playlist/amg01281-9xmediapvtltd-9xtashan-samsungin/playlist.m3u8\n"
             + "#EXTINF:-1 group-title=\"Music\",7X Music (1080p)\n"
             + "https://7xshreeshyam.akamaized.net/7XPunjabi/index.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Entertainment\",Big Magic (576p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://dtil.tmsimg.com/assets/GNLZZGG002YJ850.png?lock=720x540\" group-title=\"Entertainment\",Big Magic (576p)\n"
             + "http://103.175.73.12:8080/live/13/13_0.m3u8\n"
             + "#EXTINF:-1 group-title=\"Entertainment\",Bollywood Masala (1080p)\n"
             + "https://lamhas.net/bollywoodmasala/index.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Entertainment\",Anjan TV Bhojpuri (720p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://i.imgur.com/sh0yFSf.png\" group-title=\"Entertainment\",Anjan TV Bhojpuri (720p)\n"
             + "https://anjan.vstream.online/anjanorg/ngrp:anjan_hdall/playlist.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Movies\",B4U Bhojpuri (1080p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://i.imgur.com/NwOQUDp.png\" group-title=\"Movies\",B4U Bhojpuri (1080p)\n"
             + "https://cdnb4u.wiseplayout.com/B4U_Bhojpuri/master.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Movies\",B4U Bhojpuri Plus (1080p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://i.imgur.com/F2cBwki.png\" group-title=\"Movies\",B4U Bhojpuri Plus (1080p)\n"
             + "https://cc-t2mudtkmuz4wb.akamaized.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-t2mudtkmuz4wb/B4U_Bhojpuri/master.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Movies\",Anmol Cinema (576p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://dtil.tmsimg.com/assets/GNLZZGG00260YG8.png?lock=720x540\" group-title=\"Movies\",Anmol Cinema (576p)\n"
             + "http://103.175.73.12:8080/live/271/271_0.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Movies\",Anmol Cinema 2 (576p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://dtil.tmsimg.com/assets/GNLZZGG00260Y9L.png?lock=720x540\" group-title=\"Movies\",Anmol Cinema 2 (576p)\n"
             + "http://103.175.73.12:8080/live/257/257_0.m3u8\n"
             + "#EXTINF:-1 group-title=\"Movies\",All Time Movies (576p)\n"
             + "https://fta.ektv.in/live/54/54_0.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Sports\",DD Sports HD (1080p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://xstreamcp-assets-msp.streamready.in/assets/LIVETV/LIVECHANNEL/LIVETV_LIVETVCHANNEL_DD_SPORTS_HD/images/LOGO_HD/LOGO_HD_image.png\" group-title=\"Sports\",DD Sports HD (1080p)\n"
             + "https://cdn.pishow.tv/ott/live/1161/master.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Sports\",DD Sports (1080p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://xstreamcp-assets-msp.streamready.in/assets/LIVETV/LIVECHANNEL/LIVETV_LIVETVCHANNEL_DD_SPORTS_HD/images/LOGO_HD/LOGO_HD_image.png\" group-title=\"Sports\",DD Sports (1080p)\n"
             + "https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/b17adfe543354fdd8d189b110617cddd/index.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Sports\",Star Sports Khel (1080p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://dtil.tmsimg.com/assets/s143809_ld_h15_ab.png?lock=720x540\" group-title=\"Sports\",Star Sports Khel (1080p)\n"
             + "http://103.175.73.12:8080/live/151/151_0.m3u8\n"
             + "#EXTINF:-1 group-title=\"Sports\",Kabaddi 24x7 (720p)\n"
             + "https://samitaorigin.tangotv.in/KABADDI24X7/SAMITAORIGIN/index.m3u8\n"
             + "#EXTINF:-1 group-title=\"Kids\",The Jungle Book (1080p)\n"
             + "https://cc-4bhi5osabejc9.akamaized.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-4bhi5osabejc9/junglebook.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Kids\",Green Gold TV (1080p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://i.ibb.co/TDPsPVkT/Greengoldtv.png\" group-title=\"Kids\",Green Gold TV (1080p)\n"
             + "https://cc-szrmqvu8zkg16.akamaized.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-szrmqvu8zkg16/greengold/stream/grngld/playlist.m3u8\n"
             + "#EXTINF:-1 group-title=\"Kids\",Epic Kids Digital (1080p)\n"
             + "https://cc-t8lqe1o99pszu.akamaized.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-t8lqe1o99pszu/playlist.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Religious\",Aastha HD (720p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://dtil.tmsimg.com/assets/s158133_ld_h9_ab.png?lock=720x540\" group-title=\"Religious\",Aastha HD (720p)\n"
             + "https://aasthaott.akamaized.net/110923/smil:aasthatv.smil/index.m3u8\n"
-            + "#EXTINF:-1 group-title=\"Religious\",Aastha Bhajan (720p)\n"
+            + "#EXTINF:-1 tvg-logo=\"https://dtil.tmsimg.com/assets/s142514_ld_h15_aa.png?lock=720x540\" group-title=\"Religious\",Aastha Bhajan (720p)\n"
             + "https://d2lk5u59tns74c.cloudfront.net/out/v1/218f9e64bdce42369500e93cff50572f/index.m3u8\n";
 }
