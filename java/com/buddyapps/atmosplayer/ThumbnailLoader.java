@@ -53,23 +53,34 @@ public class ThumbnailLoader {
     }
 
     public static void load(final Context context, final VideoItem item, final ImageView target) {
-        loadInternal(context, item, target, false);
+        loadInternal(context, item, target, null, false);
     }
 
     public static void loadFullArt(final Context context, final VideoItem item, final ImageView target) {
-        loadInternal(context, item, target, true);
+        loadInternal(context, item, target, null, true);
+    }
+
+    public static void loadFullArt(
+            final Context context,
+            final VideoItem item,
+            final ImageView target,
+            final ImageView secondaryTarget) {
+        loadInternal(context, item, target, secondaryTarget, true);
     }
 
     private static void loadInternal(
             final Context context,
             final VideoItem item,
             final ImageView target,
+            final ImageView secondaryTarget,
             final boolean fullRes) {
         final String key = (fullRes ? "full:" : "") + item.uriString;
         target.setTag(key);
+        if (secondaryTarget != null) secondaryTarget.setTag(key);
         Bitmap cached = CACHE.get(key);
         if (cached != null && !cached.isRecycled()) {
             target.setImageBitmap(cached);
+            if (secondaryTarget != null) secondaryTarget.setImageBitmap(cached);
             return;
         }
         if (fullRes) {
@@ -77,18 +88,21 @@ public class ThumbnailLoader {
             Bitmap small = CACHE.get(item.uriString);
             if (small != null && !small.isRecycled()) {
                 target.setImageBitmap(small);
+                if (secondaryTarget != null) secondaryTarget.setImageBitmap(small);
             } else {
                 target.setImageDrawable(null);
+                if (secondaryTarget != null) secondaryTarget.setImageDrawable(null);
             }
         } else {
             target.setImageDrawable(null);
+            if (secondaryTarget != null) secondaryTarget.setImageDrawable(null);
         }
-        if (paused || flinging || NO_ART.contains(key)) return;
+        if ((!fullRes && (paused || flinging)) || NO_ART.contains(key)) return;
 
         EXECUTOR.execute(new Runnable() {
             @Override
             public void run() {
-                if (paused || flinging || !key.equals(target.getTag())) return;
+                if ((!fullRes && (paused || flinging)) || !key.equals(target.getTag())) return;
                 Bitmap bmp = item.isAudio
                         ? fetchAlbumArt(context.getApplicationContext(), item, fullRes ? 1080 : 240)
                         : fetchVideoBitmap(context.getApplicationContext(), item);
@@ -100,6 +114,9 @@ public class ThumbnailLoader {
                         public void run() {
                             if (key.equals(target.getTag())) {
                                 target.setImageBitmap(finalBmp);
+                            }
+                            if (secondaryTarget != null && key.equals(secondaryTarget.getTag())) {
+                                secondaryTarget.setImageBitmap(finalBmp);
                             }
                         }
                     });

@@ -87,6 +87,11 @@ public class SettingsStore {
         if (b) prefs.edit().putBoolean("zero_bg_battery", false).apply();
     }
 
+    public boolean isPauseOnBluetoothDisconnect() { return prefs.getBoolean("pause_bt_disconnect", true); }
+    public void setPauseOnBluetoothDisconnect(boolean b) {
+        prefs.edit().putBoolean("pause_bt_disconnect", b).apply();
+    }
+
     public boolean isZeroBackgroundBattery() { return prefs.getBoolean("zero_bg_battery", false); }
     public void setZeroBackgroundBattery(boolean b) {
         prefs.edit().putBoolean("zero_bg_battery", b).apply();

@@ -151,8 +151,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 25;
-        String verName = "4.4";
+        int curCode = 26;
+        String verName = "4.5";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -198,9 +198,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• New Transparent iPlay Logo & App Icon: Custom glowing purple-magenta iPlay icon with clean background-erased edges across launcher, header, mini-player, menus, settings & updates.",
-                "• Private Vault Playlist (🔒 Private): 4-digit PIN lock + Move to Private so locked videos stay hidden from Phone Gallery, File Managers & public tabs.",
-                "• Pop-up Video Player (PiP), Seekbar Frame Preview, Music Wave Visualizer & Dolby Atmos 7.1."
+                "• Bluetooth Dolby Atmos & Auto-Routing Fix: Auto-reattaches Dolby Atmos, Binaural 3D Spatializer, Bass Boost & Studio EQ on Bluetooth A2DP/BLE headphones + Auto-Pause on Bluetooth disconnect.",
+                "• Redesigned Music Player Stage: Framed glowing center Album Artwork surrounded by radiating 3D harmonic visualizer rings, live Bluetooth Device pill & frosted-glass control deck.",
+                "• Bug Fixes: Fixed album art pause race, smooth zero-jitter EQ animation, live Dolby sync with background service & safe notification reconnect."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);

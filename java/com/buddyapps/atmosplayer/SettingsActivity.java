@@ -187,6 +187,20 @@ public class SettingsActivity extends Activity {
                         atmosEngine.setStudioMbcEnabled(on);
                     }
                 });
+        addSwitchRow("Bluetooth 3D Binaural Tuning",
+                "Auto-engage Binaural 3D surround & acoustic boost on Bluetooth audio",
+                atmosEngine.isBluetoothAtmosBoostEnabled(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) {
+                        atmosEngine.setBluetoothAtmosBoostEnabled(on);
+                    }
+                });
+        addSwitchRow("Auto-Pause on Bluetooth Disconnect",
+                "Automatically pause music/video if Bluetooth headphones disconnect",
+                settings.isPauseOnBluetoothDisconnect(), new SwitchCb() {
+                    @Override public void onToggle(boolean on) {
+                        settings.setPauseOnBluetoothDisconnect(on);
+                    }
+                });
         addActionRow("Dolby Atmos Studio",
                 atmosEngine.getSystemSpatialStatus() + " • EQ, Bass, Night Mode, 3D Reverb",
                 new Runnable() {

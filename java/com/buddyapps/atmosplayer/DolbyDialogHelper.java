@@ -69,10 +69,31 @@ public class DolbyDialogHelper {
         titleBox.addView(statusTv);
         header.addView(titleBox);
 
-        final Switch masterSwitch = new Switch(activity);
+        Switch masterSwitch = new Switch(activity);
         masterSwitch.setChecked(engine.isAtmosEnabled());
         header.addView(masterSwitch);
         root.addView(header);
+
+        DolbyAudioEngine.OutputRouteInfo routeInfo = engine.getActiveOutputRoute();
+        TextView routeBanner = new TextView(activity);
+        routeBanner.setText(routeInfo.isBluetooth
+                ? "🎧 Bluetooth Active: " + routeInfo.deviceName + " (Binaural 3D Tuned)"
+                : (routeInfo.isHeadphones
+                        ? "🎧 Wired Audio: " + routeInfo.deviceName
+                        : "🔊 Output: " + routeInfo.deviceName));
+        routeBanner.setTextSize(11.5f);
+        routeBanner.setTypeface(null, Typeface.BOLD);
+        routeBanner.setTextColor(routeInfo.isBluetooth ? UiHelper.GREEN : UiHelper.TEXT_SECONDARY);
+        routeBanner.setBackground(UiHelper.borderedRectPx(
+                activity, UiHelper.BG_ELEVATED,
+                routeInfo.isBluetooth ? UiHelper.GREEN : UiHelper.BORDER_SUBTLE, 1, 10));
+        routeBanner.setPadding(UiHelper.dp(activity, 10), UiHelper.dp(activity, 7),
+                UiHelper.dp(activity, 10), UiHelper.dp(activity, 7));
+        LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rbLp.topMargin = UiHelper.dp(activity, 10);
+        routeBanner.setLayoutParams(rbLp);
+        root.addView(routeBanner);
 
         // Sound Profile chips (2 rows of 3 for crisp spacing)
         addSectionLabel(activity, root, "Sound Profile");
@@ -269,6 +290,43 @@ public class DolbyDialogHelper {
         });
         mbcRow.addView(mbcSwitch);
         root.addView(mbcRow);
+
+        // Bluetooth Binaural & Acoustic Optimizer toggle
+        LinearLayout btRow = new LinearLayout(activity);
+        btRow.setOrientation(LinearLayout.HORIZONTAL);
+        btRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams btLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        btLp.topMargin = UiHelper.dp(activity, 10);
+        btRow.setLayoutParams(btLp);
+
+        LinearLayout btCol = new LinearLayout(activity);
+        btCol.setOrientation(LinearLayout.VERTICAL);
+        btCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView btTitle = new TextView(activity);
+        btTitle.setText("Bluetooth 3D Binaural Tuning");
+        btTitle.setTextColor(UiHelper.TEXT_PRIMARY);
+        btTitle.setTextSize(13);
+        btCol.addView(btTitle);
+        TextView btSub = new TextView(activity);
+        btSub.setText("Auto-engages Binaural 3D, bass & clarity over Bluetooth");
+        btSub.setTextColor(UiHelper.TEXT_SECONDARY);
+        btSub.setTextSize(11);
+        btCol.addView(btSub);
+        btRow.addView(btCol);
+
+        Switch btSwitch = new Switch(activity);
+        btSwitch.setChecked(engine.isBluetoothAtmosBoostEnabled());
+        btSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                engine.setBluetoothAtmosBoostEnabled(isChecked);
+                statusTv.setText(engine.getSystemSpatialStatus());
+                if (onStateChanged != null) onStateChanged.run();
+            }
+        });
+        btRow.addView(btSwitch);
+        root.addView(btRow);
 
         a71Switch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override

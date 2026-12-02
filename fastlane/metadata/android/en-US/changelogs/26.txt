@@ -1,0 +1,4 @@
+iPlay v4.5 — No Track • No Ads • Open Source (MIT):
+- Bluetooth Dolby Atmos Fix: Auto-reattaches Dolby Atmos, Binaural 3D Spatializer, Bass Boost & EQ on Bluetooth A2DP/BLE devices + Auto-Pause on Bluetooth disconnect + live Bluetooth output badge
+- Upgraded Music Player UI: Framed glowing center Album Artwork surrounded by 3D harmonic spectrum rings, frosted-glass control deck, live Bluetooth output pill & smooth zero-jitter EQ animation
+- Bug Fixes: Full-res album art pause race fixed, live Dolby sync between Settings/MainActivity and MusicPlaybackService, safe notification reconnect & full Bluetooth AVRCP metadata

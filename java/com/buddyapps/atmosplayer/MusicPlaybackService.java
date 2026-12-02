@@ -5,13 +5,17 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.Icon;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
@@ -53,6 +57,7 @@ public class MusicPlaybackService extends Service {
         void onTrackChanged(int index);
         void onPrepared(int durationMs);
         void onPlayStateChanged(boolean playing);
+        void onAudioRouteChanged();
         void onSleepTimerExpired();
         void onSwitchToVideo(int index);
         void onServiceStopped();
@@ -186,6 +191,76 @@ public class MusicPlaybackService extends Service {
     private final ExecutorService artExecutor = Executors.newSingleThreadExecutor();
     private int cachedArtIndex = -1;
     private Bitmap cachedArtBitmap = null;
+    private boolean noisyRegistered = false;
+    private boolean deviceCbRegistered = false;
+
+    private final Runnable routeReattachRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (isPrepared && mediaPlayer != null && atmosEngine != null) {
+                atmosEngine.reattachSession();
+                atmosEngine.applySpeakerBalance(mediaPlayer);
+                updateNotificationAndSession();
+            }
+            if (uiListener != null) {
+                uiListener.onAudioRouteChanged();
+            }
+        }
+    };
+
+    private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) return;
+            if (settings != null && settings.isPauseOnBluetoothDisconnect()
+                    && isPrepared && mediaPlayer != null) {
+                try {
+                    if (mediaPlayer.isPlaying()) {
+                        mediaPlayer.pause();
+                        saveCurrentPosition();
+                        updateNotificationAndSession();
+                        notifyPlayState(false);
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+    };
+
+    private final AudioDeviceCallback audioDeviceCallback = new AudioDeviceCallback() {
+        @Override
+        public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
+            if (containsRouteDevice(addedDevices)) {
+                handler.removeCallbacks(routeReattachRunnable);
+                handler.postDelayed(routeReattachRunnable, 280);
+            }
+        }
+
+        @Override
+        public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
+            if (containsRouteDevice(removedDevices)) {
+                handler.removeCallbacks(routeReattachRunnable);
+                handler.postDelayed(routeReattachRunnable, 280);
+            }
+        }
+    };
+
+    private static boolean containsRouteDevice(AudioDeviceInfo[] devs) {
+        if (devs == null) return false;
+        for (AudioDeviceInfo d : devs) {
+            if (d == null || !d.isSink()) continue;
+            int t = d.getType();
+            if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                    || t == 26
+                    || t == 27
+                    || t == AudioDeviceInfo.TYPE_HEARING_AID
+                    || t == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                    || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                    || t == AudioDeviceInfo.TYPE_USB_HEADSET) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private final Runnable sleepStopRunnable = new Runnable() {
         @Override
@@ -246,6 +321,25 @@ public class MusicPlaybackService extends Service {
         notifManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         ensureNotificationChannel();
         initMediaSession();
+        registerBluetoothAndAudioHooks();
+    }
+
+    private void registerBluetoothAndAudioHooks() {
+        try {
+            IntentFilter f = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(noisyReceiver, f, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(noisyReceiver, f);
+            }
+            noisyRegistered = true;
+        } catch (Throwable ignored) {}
+        if (audioManager != null) {
+            try {
+                audioManager.registerAudioDeviceCallback(audioDeviceCallback, handler);
+                deviceCbRegistered = true;
+            } catch (Throwable ignored) {}
+        }
     }
 
     @Override
@@ -294,6 +388,14 @@ public class MusicPlaybackService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        if (noisyRegistered) {
+            try { unregisterReceiver(noisyReceiver); } catch (Throwable ignored) {}
+            noisyRegistered = false;
+        }
+        if (deviceCbRegistered && audioManager != null) {
+            try { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback); } catch (Throwable ignored) {}
+            deviceCbRegistered = false;
+        }
         releaseMedia();
         if (mediaSession != null) {
             try {
@@ -346,6 +448,16 @@ public class MusicPlaybackService extends Service {
             @Override
             public void onSeekTo(long pos) {
                 seekTo((int) pos);
+            }
+
+            @Override
+            public void onFastForward() {
+                seekTo(getCurrentPosition() + 10_000);
+            }
+
+            @Override
+            public void onRewind() {
+                seekTo(getCurrentPosition() - 10_000);
             }
 
             @Override
@@ -501,6 +613,20 @@ public class MusicPlaybackService extends Service {
                     applySpeed();
                     requestAudioFocus();
                     mp.start();
+                    // Re-verify Dolby effects shortly after Bluetooth A2DP/BLE stream starts
+                    handler.removeCallbacks(routeReattachRunnable);
+                    handler.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            if (isPrepared && mediaPlayer != null && atmosEngine != null) {
+                                if (atmosEngine.getActiveOutputRoute().isBluetooth) {
+                                    atmosEngine.reattachSession();
+                                } else {
+                                    atmosEngine.applyCurrentSettings();
+                                }
+                                atmosEngine.applySpeakerBalance(mediaPlayer);
+                            }
+                        }
+                    }, 240);
                     if (isBgAllowed(settings)) {
                         promoteToForeground();
                     }
@@ -713,6 +839,16 @@ public class MusicPlaybackService extends Service {
         updateNotificationAndSession();
     }
 
+    public void refreshDolbyEffects() {
+        if (atmosEngine != null) {
+            atmosEngine.applyCurrentSettings();
+            if (isPrepared && mediaPlayer != null) {
+                atmosEngine.applySpeakerBalance(mediaPlayer);
+            }
+        }
+        updateNotificationAndSession();
+    }
+
     private void updateNotificationAndSession() {
         boolean playing = isPlaying();
         if (mediaSession != null) {
@@ -722,6 +858,8 @@ public class MusicPlaybackService extends Service {
                         | PlaybackState.ACTION_PLAY_PAUSE
                         | PlaybackState.ACTION_SKIP_TO_NEXT
                         | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                        | PlaybackState.ACTION_FAST_FORWARD
+                        | PlaybackState.ACTION_REWIND
                         | PlaybackState.ACTION_SEEK_TO
                         | PlaybackState.ACTION_STOP;
                 int state = playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
@@ -734,6 +872,7 @@ public class MusicPlaybackService extends Service {
                 MediaMetadata.Builder mb = new MediaMetadata.Builder()
                         .putString(MediaMetadata.METADATA_KEY_TITLE, getCurrentTitle())
                         .putString(MediaMetadata.METADATA_KEY_ARTIST, getCurrentArtist())
+                        .putString(MediaMetadata.METADATA_KEY_ALBUM, "iPlay Dolby Atmos")
                         .putLong(MediaMetadata.METADATA_KEY_DURATION, getDuration());
                 if (cachedArtIndex == currentIndex && cachedArtBitmap != null && !cachedArtBitmap.isRecycled()) {
                     mb.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, cachedArtBitmap);
@@ -776,8 +915,10 @@ public class MusicPlaybackService extends Service {
                 serviceActionPi(ACTION_STOP, 104)).build();
 
         String sub = getCurrentArtist();
-        if (atmosEngine != null && atmosEngine.isAtmosEnabled()) {
-            sub = sub + " • Dolby Atmos";
+        if (atmosEngine != null) {
+            DolbyAudioEngine.OutputRouteInfo route = atmosEngine.getActiveOutputRoute();
+            if (route.isBluetooth) sub = sub + " • 🎧 " + route.deviceName;
+            if (atmosEngine.isAtmosEnabled()) sub = sub + " • Dolby Atmos";
         }
 
         Notification.Builder nb = Build.VERSION.SDK_INT >= 26
