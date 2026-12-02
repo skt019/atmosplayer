@@ -1,0 +1,3 @@
+v7.1 Hotfix — Playback Crash Fix:
+- Fixed crash when playing any music or video caused by missing JNI class (RendererDiscoverer / RendererItem + LongSparseArray shim) during LibVLC native initialization.
+- Verified both Audio & Video playback across Android Hardware MediaPlayer and LibVLC FFmpeg Universal Engine.
