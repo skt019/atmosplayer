@@ -38,7 +38,7 @@ public class DolbyDialogHelper {
 
         ScrollView scroll = new ScrollView(activity);
         scroll.setBackground(UiHelper.borderedRectPx(
-                activity, UiHelper.BG_CARD, UiHelper.ACCENT_DIM, 1, 16));
+                activity, UiHelper.BG_MODAL, UiHelper.ACCENT_DIM, 1, 16));
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -77,7 +77,7 @@ public class DolbyDialogHelper {
         DolbyAudioEngine.OutputRouteInfo routeInfo = engine.getActiveOutputRoute();
         TextView routeBanner = new TextView(activity);
         routeBanner.setText(routeInfo.isBluetooth
-                ? "🎧 Bluetooth Active: " + routeInfo.deviceName + " (Binaural 3D Tuned)"
+                ? "🎧 Bluetooth Active: " + routeInfo.deviceName + " (Clear 3D Tuned)"
                 : (routeInfo.isHeadphones
                         ? "🎧 Wired Audio: " + routeInfo.deviceName
                         : "🔊 Output: " + routeInfo.deviceName));
@@ -652,7 +652,7 @@ public class DolbyDialogHelper {
 
         ScrollView scroll = new ScrollView(activity);
         scroll.setBackground(UiHelper.borderedRectPx(
-                activity, UiHelper.BG_CARD, UiHelper.ACCENT_DIM, 1, 16));
+                activity, UiHelper.BG_MODAL, UiHelper.ACCENT_DIM, 1, 16));
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);

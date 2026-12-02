@@ -25,6 +25,7 @@ import android.widget.TextView;
 public class UiHelper {
     public static int BG_DARK = Color.parseColor("#0B0D14");
     public static int BG_CARD = Color.parseColor("#141926");
+    public static int BG_MODAL = Color.parseColor("#141926");
     public static int BG_ELEVATED = Color.parseColor("#1D2436");
     public static int BG_NAV = Color.parseColor("#10141F");
     public static int ACCENT = Color.parseColor("#38BDF8");
@@ -38,6 +39,20 @@ public class UiHelper {
 
     public static void applyTheme(Context ctx) {
         String t = new SettingsStore(ctx).getTheme();
+        if (SettingsStore.THEME_GLASS.equals(t)) {
+            BG_DARK = Color.parseColor("#000000");
+            BG_CARD = Color.argb(28, 255, 255, 255);
+            BG_MODAL = Color.argb(238, 10, 14, 24);
+            BG_ELEVATED = Color.argb(46, 255, 255, 255);
+            BG_NAV = Color.argb(215, 7, 10, 18);
+            ACCENT = Color.parseColor("#38BDF8");
+            ACCENT_DIM = Color.argb(60, 56, 189, 248);
+            PURPLE = Color.parseColor("#C084FC");
+            TEXT_PRIMARY = Color.parseColor("#FFFFFF");
+            TEXT_SECONDARY = Color.parseColor("#CBD5E1");
+            BORDER_SUBTLE = Color.argb(72, 255, 255, 255);
+            return;
+        }
         if (SettingsStore.THEME_AMOLED.equals(t)) {
             BG_DARK = Color.parseColor("#000000");
             BG_CARD = Color.parseColor("#0C0E14");
@@ -171,6 +186,27 @@ public class UiHelper {
             TEXT_SECONDARY = Color.parseColor("#94A3B8");
             BORDER_SUBTLE = Color.parseColor("#242D42");
         }
+        BG_MODAL = BG_CARD;
+    }
+
+    public static boolean isGlassTheme(Context ctx) {
+        return SettingsStore.THEME_GLASS.equals(new SettingsStore(ctx).getTheme());
+    }
+
+    public static void applyRootBackdrop(View root, Context ctx) {
+        if (root == null) return;
+        if (isGlassTheme(ctx)) {
+            GradientDrawable bg = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{
+                            Color.parseColor("#0A1326"),
+                            Color.parseColor("#000000"),
+                            Color.parseColor("#090614")
+                    });
+            root.setBackground(bg);
+        } else {
+            root.setBackgroundColor(BG_DARK);
+        }
     }
 
     public static boolean isLightTheme(Context ctx) {
@@ -195,8 +231,15 @@ public class UiHelper {
     }
 
     public static GradientDrawable borderedRectPx(Context ctx, int fillColor, int strokeColor, int strokeDp, int radiusDp) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(fillColor);
+        GradientDrawable d;
+        if (fillColor == BG_CARD && isGlassTheme(ctx)) {
+            d = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.argb(42, 255, 255, 255), Color.argb(16, 255, 255, 255)});
+        } else {
+            d = new GradientDrawable();
+            d.setColor(fillColor);
+        }
         d.setStroke(dp(ctx, strokeDp), strokeColor);
         d.setCornerRadius(dp(ctx, radiusDp));
         return d;

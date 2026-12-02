@@ -1,0 +1,4 @@
+iPlay v4.6 — No Track • No Ads • Open Source (MIT):
+- Crystal-Clear Bluetooth Dolby Atmos: Fixed Bluetooth audio blur & distortion by eliminating gain/EQ double-stacking, adding clean digital headroom & bypassing double-virtualization
+- Favourite Playlist Split (🎬 Videos & ♫ Music): Favourite videos go into Videos and favourite music goes into Music with instant filter tabs
+- New Glass Look Theme: Sleek translucent frosted-glass theme in Settings & Theme Picker + redesigned pure-black glass website

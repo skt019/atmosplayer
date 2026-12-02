@@ -79,6 +79,9 @@ public class MainActivity extends Activity {
     private static final int VIDEO_SORT_SIZE = 2;
     private static final int VIDEO_SORT_DURATION = 3;
 
+    private static final int FAV_FILTER_VIDEO = 0;
+    private static final int FAV_FILTER_MUSIC = 1;
+
     private DolbyAudioEngine atmosEngine;
     private PlaylistStore playlistStore;
     private PrivateVaultStore privateVault;
@@ -93,6 +96,7 @@ public class MainActivity extends Activity {
     private int musicFilter = MUSIC_ALL;
     private int folderSort = FOLDER_SORT_RECENT;
     private int allSort = VIDEO_SORT_NEWEST;
+    private int favFilter = FAV_FILTER_VIDEO;
 
     private FolderItem openedFolder = null;
     private FolderItem openedMusicFolder = null;
@@ -151,8 +155,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 26;
-        String verName = "4.5";
+        int curCode = 27;
+        String verName = "4.6";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -166,7 +170,7 @@ public class MainActivity extends Activity {
 
         ScrollView sv = new ScrollView(this);
         sv.setBackground(UiHelper.borderedRectPx(
-                this, UiHelper.BG_CARD, UiHelper.ACCENT_DIM, 1, 16));
+                this, UiHelper.BG_MODAL, UiHelper.ACCENT_DIM, 1, 16));
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = UiHelper.dp(this, 18);
@@ -198,9 +202,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Bluetooth Dolby Atmos & Auto-Routing Fix: Auto-reattaches Dolby Atmos, Binaural 3D Spatializer, Bass Boost & Studio EQ on Bluetooth A2DP/BLE headphones + Auto-Pause on Bluetooth disconnect.",
-                "• Redesigned Music Player Stage: Framed glowing center Album Artwork surrounded by radiating 3D harmonic visualizer rings, live Bluetooth Device pill & frosted-glass control deck.",
-                "• Bug Fixes: Fixed album art pause race, smooth zero-jitter EQ animation, live Dolby sync with background service & safe notification reconnect."
+                "• Crystal-Clear Bluetooth Dolby Atmos: Eliminated Bluetooth audio blur & distortion by removing double-EQ/gain stacking, adding negative headroom & avoiding double-virtualization with system Spatializer.",
+                "• Favourite Playlist Split (🎬 Videos & ♫ Music): Favourite songs go straight to Music and favourite videos go straight to Videos with dedicated filter tabs.",
+                "• New Glass Look Theme: Sleek translucent frosted-glass cards with luminous white borders over a deep black canvas."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -325,7 +329,7 @@ public class MainActivity extends Activity {
     private void buildUi() {
         rootLayout = new LinearLayout(this);
         rootLayout.setOrientation(LinearLayout.VERTICAL);
-        rootLayout.setBackgroundColor(UiHelper.BG_DARK);
+        UiHelper.applyRootBackdrop(rootLayout, this);
 
         // Top App Bar
         LinearLayout topBar = new LinearLayout(this);
@@ -692,7 +696,7 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(UiHelper.borderedRectPx(
-                this, UiHelper.BG_CARD, UiHelper.BORDER_SUBTLE, 1, 12));
+                this, UiHelper.BG_MODAL, UiHelper.BORDER_SUBTLE, 1, 12));
         int padV = UiHelper.dp(this, 6);
         card.setPadding(0, padV, 0, padV);
 
@@ -1022,6 +1026,7 @@ public class MainActivity extends Activity {
         } else if (activeTab == TAB_PLAYLISTS) {
             if (openedPlaylist != null) {
                 final boolean isPrivate = PlaylistStore.ID_PRIVATE.equals(openedPlaylist.id);
+                final boolean isFavourite = PlaylistStore.ID_FAVOURITE.equals(openedPlaylist.id);
                 LinearLayout bar = new LinearLayout(this);
                 bar.setOrientation(LinearLayout.HORIZONTAL);
                 bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -1038,7 +1043,7 @@ public class MainActivity extends Activity {
                 bar.addView(back);
 
                 TextView pname = new TextView(this);
-                pname.setText(isPrivate ? "🔒 Private" : openedPlaylist.name);
+                pname.setText(isPrivate ? "🔒 Private" : (isFavourite ? "★ Favourite" : openedPlaylist.name));
                 pname.setTextColor(UiHelper.TEXT_PRIMARY);
                 pname.setTextSize(15);
                 pname.setTypeface(null, Typeface.BOLD);
@@ -1069,6 +1074,45 @@ public class MainActivity extends Activity {
                 });
                 bar.addView(playBtn);
                 subHeaderBox.addView(bar);
+
+                if (isFavourite) {
+                    int[] counts = countFavouriteSplit(openedPlaylist);
+                    LinearLayout favRow = new LinearLayout(this);
+                    favRow.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams frLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    frLp.topMargin = UiHelper.dp(this, 8);
+                    favRow.setLayoutParams(frLp);
+
+                    TextView vidTab = UiHelper.makePill(this, "🎬 Videos (" + counts[0] + ")",
+                            favFilter == FAV_FILTER_VIDEO);
+                    LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    vl.rightMargin = UiHelper.dp(this, 6);
+                    vidTab.setLayoutParams(vl);
+                    vidTab.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            favFilter = FAV_FILTER_VIDEO;
+                            rebuildSubHeader();
+                            rebuildVisibleRows();
+                        }
+                    });
+                    favRow.addView(vidTab);
+
+                    TextView musTab = UiHelper.makePill(this, "♫ Music (" + counts[1] + ")",
+                            favFilter == FAV_FILTER_MUSIC);
+                    musTab.setLayoutParams(new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    musTab.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            favFilter = FAV_FILTER_MUSIC;
+                            rebuildSubHeader();
+                            rebuildVisibleRows();
+                        }
+                    });
+                    favRow.addView(musTab);
+                    subHeaderBox.addView(favRow);
+                }
 
                 if (isPrivate) {
                     LinearLayout privActions = new LinearLayout(this);
@@ -1277,7 +1321,8 @@ public class MainActivity extends Activity {
         List<PlaylistStore.Playlist> others = new ArrayList<>();
         for (PlaylistStore.Playlist p : stored) {
             if (PlaylistStore.ID_FAVOURITE.equals(p.id)) {
-                p.subtitle = "Your saved favourites";
+                int[] counts = countFavouriteSplit(p);
+                p.subtitle = counts[0] + " videos • " + counts[1] + " music";
                 fav = p;
             } else {
                 others.add(p);
@@ -1312,6 +1357,21 @@ public class MainActivity extends Activity {
         return ordered;
     }
 
+    private int[] countFavouriteSplit(PlaylistStore.Playlist fav) {
+        int vids = 0;
+        int mus = 0;
+        if (fav != null) {
+            for (String uri : fav.videoUris) {
+                VideoItem v = library.byUri.get(uri);
+                if (v != null) {
+                    if (v.isAudio) mus++;
+                    else vids++;
+                }
+            }
+        }
+        return new int[]{vids, mus};
+    }
+
     private List<VideoItem> getPlaylistMedia(PlaylistStore.Playlist p) {
         List<VideoItem> out = new ArrayList<>();
         if (p == null) return out;
@@ -1324,9 +1384,13 @@ public class MainActivity extends Activity {
             }
             return out;
         }
+        boolean splitFav = PlaylistStore.ID_FAVOURITE.equals(p.id)
+                && openedPlaylist != null
+                && PlaylistStore.ID_FAVOURITE.equals(openedPlaylist.id);
+        boolean wantMusic = (favFilter == FAV_FILTER_MUSIC);
         for (String uri : p.videoUris) {
             VideoItem v = library.byUri.get(uri);
-            if (v != null && matchesSearch(v)) out.add(v);
+            if (v != null && (!splitFav || v.isAudio == wantMusic) && matchesSearch(v)) out.add(v);
         }
         return out;
     }
@@ -1413,6 +1477,10 @@ public class MainActivity extends Activity {
                 displayRows.addAll(getPlaylistMedia(openedPlaylist));
                 if (PlaylistStore.ID_PRIVATE.equals(openedPlaylist.id)) {
                     emptyTv.setText("Private vault is empty. Tap + Add Videos or use ⋮ -> Move to Private on any video.");
+                } else if (PlaylistStore.ID_FAVOURITE.equals(openedPlaylist.id)) {
+                    emptyTv.setText(favFilter == FAV_FILTER_MUSIC
+                            ? "No favourite music yet. Tap ☆ in Music Player or ⋮ -> ★ Add to Favourite on any song."
+                            : "No favourite videos yet. Tap ⋮ -> ★ Add to Favourite on any video.");
                 } else {
                     emptyTv.setText(openedPlaylist.isSmart
                             ? "No matching videos found for " + openedPlaylist.name

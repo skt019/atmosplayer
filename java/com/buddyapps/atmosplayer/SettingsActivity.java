@@ -52,7 +52,7 @@ public class SettingsActivity extends Activity {
 
         rootLayout = new LinearLayout(this);
         rootLayout.setOrientation(LinearLayout.VERTICAL);
-        rootLayout.setBackgroundColor(UiHelper.BG_DARK);
+        UiHelper.applyRootBackdrop(rootLayout, this);
 
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);

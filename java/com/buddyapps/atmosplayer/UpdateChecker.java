@@ -193,7 +193,7 @@ public final class UpdateChecker {
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(UiHelper.borderedRectPx(
-                activity, UiHelper.BG_CARD, UiHelper.ACCENT_DIM, 1, 18));
+                activity, UiHelper.BG_MODAL, UiHelper.ACCENT_DIM, 1, 18));
         int pad = UiHelper.dp(activity, 18);
         card.setPadding(pad, pad, pad, pad);
 
@@ -330,7 +330,7 @@ public final class UpdateChecker {
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(UiHelper.borderedRectPx(
-                activity, UiHelper.BG_CARD, UiHelper.BORDER_SUBTLE, 1, 16));
+                activity, UiHelper.BG_MODAL, UiHelper.BORDER_SUBTLE, 1, 16));
         int pad = UiHelper.dp(activity, 18);
         box.setPadding(pad, pad, pad, pad);
 
