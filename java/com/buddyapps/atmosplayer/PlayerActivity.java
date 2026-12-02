@@ -147,6 +147,9 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private TextView musicFavBtn;
     private TextView topFavBtn;
     private TextView decoderChipTv;
+    private TextView qualityChipTv;
+    private int selectedQualityHeight = 0;
+    private final List<UniversalPlayer.StreamVariant> currentStreamVariants = new ArrayList<>();
     private TextView musicCodecPillTv;
     private HorizontalScrollView videoQuickBar;
     private boolean showRemainingTime = false;
@@ -1394,6 +1397,25 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         });
         topBar.addView(decoderChipTv);
 
+        qualityChipTv = new TextView(this);
+        qualityChipTv.setText("Auto");
+        qualityChipTv.setTextSize(10.5f);
+        qualityChipTv.setTypeface(null, Typeface.BOLD);
+        qualityChipTv.setTextColor(Color.WHITE);
+        qualityChipTv.setSingleLine(true);
+        qualityChipTv.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 5),
+                UiHelper.dp(this, 8), UiHelper.dp(this, 5));
+        qualityChipTv.setBackground(UiHelper.borderedRectPx(
+                this, Color.argb(175, 16, 22, 38), UiHelper.ACCENT_DIM, 1, 12));
+        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qLp.rightMargin = UiHelper.dp(this, 5);
+        qualityChipTv.setLayoutParams(qLp);
+        qualityChipTv.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showVideoQualityDialog(); }
+        });
+        topBar.addView(qualityChipTv);
+
         atmosBadgeTv = new TextView(this);
         atmosBadgeTv.setTextSize(11);
         atmosBadgeTv.setTypeface(null, Typeface.BOLD);
@@ -1448,6 +1470,9 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         vqRow.setOrientation(LinearLayout.HORIZONTAL);
         vqRow.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 2),
                 UiHelper.dp(this, 10), UiHelper.dp(this, 2));
+        vqRow.addView(makeKmpChip("📺 Quality", new View.OnClickListener() {
+            @Override public void onClick(View v) { showVideoQualityDialog(); }
+        }));
         vqRow.addView(makeKmpChip("🔍 Zoom", new View.OnClickListener() {
             @Override public void onClick(View v) { showZoomMirrorDialog(); }
         }));
@@ -1864,6 +1889,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             menu.getMenu().add(0, 17, 7, "📂  Load Subtitle (.srt/.ass)");
             menu.getMenu().add(0, 18, 7, "🔄  Subtitle & Audio Delay Sync");
             menu.getMenu().add(0, 19, 7, "📑  Video Chapters");
+            menu.getMenu().add(0, 22, 7, "📺  Video Quality (" + (selectedQualityHeight > 0 ? selectedQualityHeight + "p" : "Auto") + ")");
         } else {
             menu.getMenu().add(0, 7, 1, "🎨  Studio Covers (25)");
             menu.getMenu().add(0, 13, 2, "🎛  Mood, Speed & Pitch");
@@ -1917,6 +1943,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                     shareCurrentMedia();
                 } else if (id == 21) {
                     toggle8dOrbit();
+                } else if (id == 22) {
+                    showVideoQualityDialog();
                 }
                 return true;
             }
@@ -3148,6 +3176,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         if (pipBtn != null) pipBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
         if (topFavBtn != null) topFavBtn.setVisibility(audio ? View.GONE : View.VISIBLE);
         if (decoderChipTv != null) decoderChipTv.setVisibility(audio ? View.GONE : View.VISIBLE);
+        if (qualityChipTv != null) qualityChipTv.setVisibility(audio ? View.GONE : View.VISIBLE);
         if (videoQuickBar != null) videoQuickBar.setVisibility((!audio && controlsVisible) ? View.VISIBLE : View.GONE);
         refreshFavIcon();
         if (bottomActionRow != null) bottomActionRow.setVisibility(audio ? View.GONE : View.VISIBLE);
@@ -3293,6 +3322,23 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                     if (manualRotateState == 0 && SettingsStore.ROTATE_MATCH_VIDEO.equals(settings.getRotateMode())) {
                         applyConfiguredOrientation();
                     }
+                    updateQualityChipLabel();
+                    if (UniversalPlayer.isHttpStream(uriStr)) {
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                new IptvStore(PlayerActivity.this).markChannelResult(uriStr, true);
+                            }
+                        }).start();
+                        if (currentStreamVariants.isEmpty()) {
+                            p.fetchHlsVariantsAsync(new UniversalPlayer.VariantCallback() {
+                                @Override public void onVariantsLoaded(List<UniversalPlayer.StreamVariant> variants) {
+                                    currentStreamVariants.clear();
+                                    if (variants != null) currentStreamVariants.addAll(variants);
+                                    updateQualityChipLabel();
+                                }
+                            });
+                        }
+                    }
                 }
                 int dur = Math.max(0, p.getDuration());
                 seekBar.setMax(dur);
@@ -3334,6 +3380,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                     videoWidth = width;
                     videoHeight = height;
                     updateSurfaceSize();
+                    updateQualityChipLabel();
                 }
             }
 
@@ -3367,10 +3414,96 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
 
             @Override
             public void onError(UniversalPlayer p, String message) {
-                Toast.makeText(PlayerActivity.this, message, Toast.LENGTH_SHORT).show();
+                if (UniversalPlayer.isHttpStream(uriStr)) {
+                    new Thread(new Runnable() {
+                        @Override public void run() {
+                            new IptvStore(PlayerActivity.this).markChannelResult(uriStr, false);
+                        }
+                    }).start();
+                    new AlertDialog.Builder(PlayerActivity.this)
+                            .setTitle("Channel Stream Offline")
+                            .setMessage("This channel did not respond (" + message + "). Try Software Decoder retry or skip to the next channel.")
+                            .setPositiveButton("Next Channel", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface dialog, int which) {
+                                    playNext(true);
+                                }
+                            })
+                            .setNeutralButton("Retry (SW)", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface dialog, int which) {
+                                    if (mediaPlayer != null) {
+                                        mediaPlayer.switchDecoderMode(UniversalPlayer.DECODER_SW);
+                                    }
+                                }
+                            })
+                            .setNegativeButton("Close", null)
+                            .show();
+                } else {
+                    Toast.makeText(PlayerActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
             }
         });
+        selectedQualityHeight = 0;
+        currentStreamVariants.clear();
+        updateQualityChipLabel();
         mediaPlayer.openAndPrepareAsync(uriStr);
+    }
+
+    private void updateQualityChipLabel() {
+        if (qualityChipTv == null) return;
+        if (selectedQualityHeight > 0) {
+            qualityChipTv.setText(selectedQualityHeight + "p");
+            qualityChipTv.setTextColor(UiHelper.ACCENT);
+        } else if (videoHeight > 0) {
+            qualityChipTv.setText("Auto · " + (videoHeight >= 1000 ? 1080 : (videoHeight >= 680 ? 720 : (videoHeight >= 450 ? 480 : 360))) + "p");
+            qualityChipTv.setTextColor(Color.WHITE);
+        } else {
+            qualityChipTv.setText("Auto");
+            qualityChipTv.setTextColor(Color.WHITE);
+        }
+    }
+
+    private void showVideoQualityDialog() {
+        final List<UniversalPlayer.StreamVariant> options = new ArrayList<>();
+        if (currentStreamVariants.size() > 1) {
+            options.addAll(currentStreamVariants);
+        } else {
+            String master = mediaPlayer != null ? mediaPlayer.getMasterUriStr() : "";
+            options.add(new UniversalPlayer.StreamVariant("Auto (Recommended)", 0, 0, master));
+            options.add(new UniversalPlayer.StreamVariant("1080p Full HD", 1080, 0, master));
+            options.add(new UniversalPlayer.StreamVariant("720p HD", 720, 0, master));
+            options.add(new UniversalPlayer.StreamVariant("480p SD", 480, 0, master));
+            options.add(new UniversalPlayer.StreamVariant("360p", 360, 0, master));
+            options.add(new UniversalPlayer.StreamVariant("240p Data Saver", 240, 0, master));
+        }
+        String[] labels = new String[options.size()];
+        int checked = 0;
+        for (int i = 0; i < options.size(); i++) {
+            UniversalPlayer.StreamVariant v = options.get(i);
+            boolean isSel = (v.height == selectedQualityHeight);
+            if (isSel) checked = i;
+            String note = (i == 0 && videoHeight > 0) ? " (" + videoHeight + "p)" : "";
+            labels[i] = v.label + note + (isSel ? "  ✓" : "");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("📺 Video Quality (Resolution)")
+                .setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        UniversalPlayer.StreamVariant chosen = options.get(which);
+                        selectedQualityHeight = chosen.height;
+                        updateQualityChipLabel();
+                        if (mediaPlayer != null) {
+                            if (UniversalPlayer.isHttpStream(mediaPlayer.getMasterUriStr())) {
+                                mediaPlayer.switchStreamQuality(chosen.height, chosen.url);
+                                showHud("📺 Quality: " + chosen.label);
+                            } else {
+                                showHud("📺 Quality: " + chosen.label + " (Source Native)");
+                            }
+                        }
+                        dialog.dismiss();
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();
     }
 
     private void autoSelectPreferredAudioTrack(UniversalPlayer mp) {

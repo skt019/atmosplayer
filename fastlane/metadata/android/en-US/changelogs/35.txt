@@ -1,0 +1,6 @@
+iPlay v8.2 — Category-Wise IPTV, Stream Reliability Fix & YouTube Quality Picker
+
+- Fixed IPTV playback across HTTP/HTTPS streams: enabled Android cleartext traffic, extracted M3U #EXTVLCOPT http-user-agent & http-referrer headers, enabled HTTP reconnect & multi-stage fallback (LibVLC HW+ -> FFmpeg SW -> Android Native MediaPlayer)
+- Organized IPTV Category-wise (News, Entertainment, Music, Movies, Sports, Kids, Religious, etc.) while keeping ★ Favourite channels pinned at the VERY TOP
+- Added live '⚡ Verify' stream tester + '✓ Working' filter toggle right inside IPTV tab
+- Added YouTube-style Video Quality / Resolution Picker (Auto, 1080p, 720p, 480p, 360p, 240p) parsing HLS master.m3u8 variants directly in Video Player

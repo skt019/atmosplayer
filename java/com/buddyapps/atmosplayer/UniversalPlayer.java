@@ -17,13 +17,24 @@ import org.videolan.libvlc.LibVLC;
 import org.videolan.libvlc.Media;
 import org.videolan.libvlc.interfaces.IMedia;
 import org.videolan.libvlc.interfaces.IVLCVout;
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Dual-engine Universal Media Player:
@@ -38,6 +49,24 @@ public class UniversalPlayer {
         void onVideoSizeChanged(UniversalPlayer p, int width, int height);
         void onCompletion(UniversalPlayer p);
         void onError(UniversalPlayer p, String message);
+    }
+
+    public static final class StreamVariant {
+        public final String label;
+        public final int height;
+        public final int bandwidth;
+        public final String url;
+
+        public StreamVariant(String label, int height, int bandwidth, String url) {
+            this.label = label;
+            this.height = height;
+            this.bandwidth = bandwidth;
+            this.url = url;
+        }
+    }
+
+    public interface VariantCallback {
+        void onVariantsLoaded(List<StreamVariant> variants);
     }
 
     public static final class TrackOption {
@@ -108,12 +137,25 @@ public class UniversalPlayer {
     private int surfaceH = 0;
 
     private String currentUriStr = "";
+    private String masterUriStr = "";
+    private String streamUserAgent = "";
+    private String streamReferrer = "";
     private boolean usingVlc = false;
     private boolean fallbackTried = false;
+    private boolean vlcSwTried = false;
+    private boolean sysHttpTried = false;
+    private int preferredQualityHeight = 0; // 0 = Auto
     private boolean prepared = false;
     private boolean released = false;
     private boolean keepWakeLock = false;
     private PowerManager.WakeLock wakeLock;
+    private final Runnable vlcStallWatchdog = new Runnable() {
+        @Override public void run() {
+            if (!released && !prepared && usingVlc && isHttpStream(currentUriStr)) {
+                handleStreamStageFailure("Stream timed out or offline");
+            }
+        }
+    };
 
     private int cachedVideoW = 0;
     private int cachedVideoH = 0;
@@ -229,11 +271,19 @@ public class UniversalPlayer {
         released = false;
         prepared = false;
         fallbackTried = false;
+        vlcSwTried = false;
+        sysHttpTried = false;
+        preferredQualityHeight = 0;
         pendingResumeMs = 0;
         pendingSubUri = null;
         subtitleDelayMs = 0L;
         audioDelayMs = 0L;
         currentUriStr = uriStr != null ? uriStr : "";
+        masterUriStr = currentUriStr;
+        String[] hdrs = QueueTransfer.getStreamHeaders(currentUriStr);
+        streamUserAgent = (hdrs != null && hdrs.length > 0 && hdrs[0] != null && !hdrs[0].isEmpty())
+                ? hdrs[0] : (isHttpStream(currentUriStr) ? IptvStore.DEFAULT_STREAM_UA : "");
+        streamReferrer = (hdrs != null && hdrs.length > 1 && hdrs[1] != null) ? hdrs[1] : "";
         cachedVideoW = 0;
         cachedVideoH = 0;
         cachedDuration = 0;
@@ -245,6 +295,146 @@ public class UniversalPlayer {
         } else {
             startSystem(currentUriStr);
         }
+    }
+
+    public static boolean isHttpStream(String uri) {
+        if (uri == null) return false;
+        return uri.startsWith("http://") || uri.startsWith("https://")
+                || uri.startsWith("rtsp://") || uri.startsWith("rtmp://");
+    }
+
+    public String getMasterUriStr() { return masterUriStr; }
+    public int getPreferredQualityHeight() { return preferredQualityHeight; }
+
+    public void switchStreamQuality(int height, String variantUrl) {
+        this.preferredQualityHeight = Math.max(0, height);
+        String target = (variantUrl != null && !variantUrl.isEmpty()) ? variantUrl : masterUriStr;
+        if (target == null || target.isEmpty() || released) return;
+        this.currentUriStr = target;
+        this.vlcSwTried = false;
+        this.sysHttpTried = false;
+        this.fallbackTried = false;
+        int pos = getCurrentPosition();
+        // Keep seek position for VOD, jump to live head for HLS .m3u8 streams
+        this.pendingResumeMs = (target.toLowerCase(Locale.US).contains(".m3u8")) ? 0 : pos;
+        if (isVlcAvailable(appCtx)) {
+            startVlc(target);
+        } else {
+            startSystem(target);
+        }
+    }
+
+    public void fetchHlsVariantsAsync(final VariantCallback cb) {
+        if (cb == null || !isHttpStream(masterUriStr)) return;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final List<StreamVariant> variants = parseHlsMasterVariantsSync(
+                        masterUriStr, streamUserAgent, streamReferrer);
+                mainHandler.post(new Runnable() {
+                    @Override public void run() {
+                        if (!released) cb.onVariantsLoaded(variants);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private static final Pattern RES_PAT = Pattern.compile("RESOLUTION=\\s*(\\d+)x(\\d+)");
+    private static final Pattern BW_PAT = Pattern.compile("BANDWIDTH=\\s*(\\d+)");
+
+    private static List<StreamVariant> parseHlsMasterVariantsSync(String masterUrl, String ua, String ref) {
+        List<StreamVariant> result = new ArrayList<>();
+        result.add(new StreamVariant("Auto (Recommended)", 0, 0, masterUrl));
+        try {
+            String current = masterUrl;
+            String body = null;
+            for (int hop = 0; hop < 4; hop++) {
+                HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(4500);
+                conn.setReadTimeout(4500);
+                conn.setRequestProperty("User-Agent", (ua != null && !ua.isEmpty()) ? ua : IptvStore.DEFAULT_STREAM_UA);
+                if (ref != null && !ref.isEmpty()) conn.setRequestProperty("Referer", ref);
+                int code = conn.getResponseCode();
+                if (code == 301 || code == 302 || code == 307 || code == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    if (loc == null || loc.isEmpty()) break;
+                    current = new URL(new URL(current), loc).toString();
+                    continue;
+                }
+                if (code >= 200 && code < 300) {
+                    StringBuilder sb = new StringBuilder();
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
+                        String ln;
+                        int count = 0;
+                        while ((ln = br.readLine()) != null && count < 200) {
+                            sb.append(ln).append('\n');
+                            count++;
+                        }
+                    }
+                    body = sb.toString();
+                }
+                conn.disconnect();
+                break;
+            }
+            if (body == null || !body.contains("#EXT-X-STREAM-INF")) return result;
+
+            URL baseUrl = new URL(current);
+            String[] lines = body.split("[\\r\\n]+");
+            LinkedHashMap<Integer, StreamVariant> byTier = new LinkedHashMap<>();
+            int pendingH = 0;
+            int pendingBw = 0;
+            boolean expectUrl = false;
+            for (String raw : lines) {
+                String ln = raw.trim();
+                if (ln.isEmpty()) continue;
+                if (ln.startsWith("#EXT-X-STREAM-INF")) {
+                    pendingH = 0;
+                    pendingBw = 0;
+                    Matcher rm = RES_PAT.matcher(ln);
+                    if (rm.find()) {
+                        try { pendingH = Integer.parseInt(rm.group(2)); } catch (Throwable ignored) {}
+                    }
+                    Matcher bm = BW_PAT.matcher(ln);
+                    if (bm.find()) {
+                        try { pendingBw = Integer.parseInt(bm.group(1)); } catch (Throwable ignored) {}
+                    }
+                    expectUrl = true;
+                } else if (!ln.startsWith("#") && expectUrl) {
+                    expectUrl = false;
+                    if (pendingH > 0) {
+                        int bucket = bucketHeight(pendingH);
+                        String abs = new URL(baseUrl, ln).toString();
+                        String lbl = bucket >= 1080 ? "1080p Full HD"
+                                : (bucket >= 720 ? "720p HD"
+                                : (bucket >= 480 ? "480p SD"
+                                : (bucket >= 360 ? "360p"
+                                : (bucket >= 240 ? "240p Data Saver" : bucket + "p"))));
+                        if (!byTier.containsKey(bucket)) {
+                            byTier.put(bucket, new StreamVariant(lbl, bucket, pendingBw, abs));
+                        }
+                    }
+                }
+            }
+            List<StreamVariant> parsed = new ArrayList<>(byTier.values());
+            Collections.sort(parsed, new Comparator<StreamVariant>() {
+                @Override public int compare(StreamVariant a, StreamVariant b) {
+                    return Integer.compare(b.height, a.height);
+                }
+            });
+            result.addAll(parsed);
+        } catch (Throwable ignored) {}
+        return result;
+    }
+
+    private static int bucketHeight(int h) {
+        if (h >= 1000) return 1080;
+        if (h >= 680) return 720;
+        if (h >= 450) return 480;
+        if (h >= 320) return 360;
+        if (h >= 210) return 240;
+        return 180;
     }
 
     private boolean shouldStartWithVlc(String uriStr) {
@@ -341,7 +531,17 @@ public class UniversalPlayer {
             if (!audioOnly && boundSurface != null) {
                 sysMp.setSurface(boundSurface);
             }
-            DolbyAudioEngine.setMediaDataSource(appCtx, sysMp, uriStr);
+            if (isHttpStream(uriStr)) {
+                Map<String, String> headers = new HashMap<>();
+                headers.put("User-Agent", (streamUserAgent != null && !streamUserAgent.isEmpty())
+                        ? streamUserAgent : IptvStore.DEFAULT_STREAM_UA);
+                if (streamReferrer != null && !streamReferrer.isEmpty()) {
+                    headers.put("Referer", streamReferrer);
+                }
+                sysMp.setDataSource(appCtx, Uri.parse(uriStr), headers);
+            } else {
+                DolbyAudioEngine.setMediaDataSource(appCtx, sysMp, uriStr);
+            }
             sysMp.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
                 @Override
                 public void onPrepared(MediaPlayer mp) {
@@ -434,6 +634,7 @@ public class UniversalPlayer {
 
         try {
             vlcMp = new org.videolan.libvlc.MediaPlayer(vlc);
+            mainHandler.removeCallbacks(vlcStallWatchdog);
             try { vlcMp.setAudioOutput("android_audiotrack"); } catch (Throwable ignored) {}
             if (!audioOnly && boundSurface != null) {
                 IVLCVout vout = vlcMp.getVLCVout();
@@ -447,10 +648,24 @@ public class UniversalPlayer {
                 if (callbacks != null) callbacks.onError(this, "Cannot open media source");
                 return;
             }
+            if (isHttpStream(uriStr)) {
+                media.addOption(":http-reconnect");
+                media.addOption(":network-caching=2500");
+                media.addOption(":live-caching=2500");
+                String ua = (streamUserAgent != null && !streamUserAgent.isEmpty())
+                        ? streamUserAgent : IptvStore.DEFAULT_STREAM_UA;
+                media.addOption(":http-user-agent=" + ua);
+                if (streamReferrer != null && !streamReferrer.isEmpty()) {
+                    media.addOption(":http-referrer=" + streamReferrer);
+                }
+                if (preferredQualityHeight > 0) {
+                    media.addOption(":preferred-resolution=" + preferredQualityHeight);
+                }
+            }
             if (audioOnly) {
                 media.setHWDecoderEnabled(false, false);
                 media.addOption(":no-video");
-            } else if (decoderMode == DECODER_SW) {
+            } else if (decoderMode == DECODER_SW || vlcSwTried) {
                 media.setHWDecoderEnabled(false, false);
             } else {
                 media.setHWDecoderEnabled(true, false);
@@ -467,6 +682,7 @@ public class UniversalPlayer {
                             mainHandler.post(new Runnable() {
                                 @Override public void run() {
                                     if (released || vlcMp == null || prepared) return;
+                                    mainHandler.removeCallbacks(vlcStallWatchdog);
                                     prepared = true;
                                     cachedDuration = (int) Math.max(0L, vlcMp.getLength());
                                     if (!audioOnly && cachedVideoW <= 0) {
@@ -515,10 +731,9 @@ public class UniversalPlayer {
                         mainHandler.post(new Runnable() {
                             @Override public void run() {
                                 if (released) return;
+                                mainHandler.removeCallbacks(vlcStallWatchdog);
                                 releaseWakeLock();
-                                if (callbacks != null) {
-                                    callbacks.onError(UniversalPlayer.this, "Cannot play this media format");
-                                }
+                                handleStreamStageFailure("Cannot play this channel/stream");
                             }
                         });
                     }
@@ -526,12 +741,34 @@ public class UniversalPlayer {
             });
 
             if (keepWakeLock) acquireWakeLock();
+            if (isHttpStream(uriStr)) {
+                mainHandler.postDelayed(vlcStallWatchdog, 14_000L);
+            }
             vlcMp.play();
         } catch (Throwable t) {
+            mainHandler.removeCallbacks(vlcStallWatchdog);
             releaseWakeLock();
-            if (callbacks != null) {
-                callbacks.onError(this, "Error opening file: " + t.getMessage());
-            }
+            handleStreamStageFailure("Error opening stream: " + t.getMessage());
+        }
+    }
+
+    private void handleStreamStageFailure(String msg) {
+        if (released) return;
+        // Stage 2: retry once with FFmpeg SW decoder if HW+ failed
+        if (isHttpStream(currentUriStr) && !prepared && usingVlc && !vlcSwTried && decoderMode != DECODER_SW) {
+            vlcSwTried = true;
+            startVlc(currentUriStr);
+            return;
+        }
+        // Stage 3: retry with native Android MediaPlayer HTTP stack if LibVLC failed
+        if (isHttpStream(currentUriStr) && !prepared && usingVlc && !sysHttpTried) {
+            sysHttpTried = true;
+            fallbackTried = true;
+            startSystem(currentUriStr);
+            return;
+        }
+        if (callbacks != null) {
+            callbacks.onError(UniversalPlayer.this, msg);
         }
     }
 
@@ -1037,6 +1274,7 @@ public class UniversalPlayer {
     }
 
     private void releaseInternalPlayers() {
+        mainHandler.removeCallbacks(vlcStallWatchdog);
         if (sysMp != null) {
             try { if (sysMp.isPlaying()) sysMp.stop(); } catch (Throwable ignored) {}
             try { sysMp.setSurface(null); } catch (Throwable ignored) {}
