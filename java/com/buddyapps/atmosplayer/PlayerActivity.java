@@ -122,10 +122,9 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
 
     private static final int ASPECT_FIT = 0;
     private static final int ASPECT_FULL_STRETCH = 1;
-    private static final int ASPECT_CROP = 2;
-    private static final int ASPECT_16_9 = 3;
-    private static final int ASPECT_4_3 = 4;
-    private static final String[] ASPECT_LABELS = {"Fit", "Full", "Crop", "16:9", "4:3"};
+    private static final int ASPECT_16_9 = 2;
+    private static final int ASPECT_4_3 = 3;
+    private static final String[] ASPECT_LABELS = {"Fit", "Full Stretch", "16:9", "4:3"};
     private static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 0.85f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f};
 
     private FrameLayout rootLayout;
@@ -3617,32 +3616,26 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         int outW;
         int outH;
         boolean inPip = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode();
-        if (aspectMode == ASPECT_FULL_STRETCH && !inPip) {
+        boolean stretchFull = (aspectMode == ASPECT_FULL_STRETCH && !inPip);
+        boolean fixedBoxRatio = (!inPip && (aspectMode == ASPECT_16_9 || aspectMode == ASPECT_4_3));
+        if (stretchFull) {
+            // Stretch video edge-to-edge to full screen without cropping
             outW = containerW;
             outH = containerH;
         } else {
             float containerRatio = (float) containerW / (float) containerH;
-            if (aspectMode == ASPECT_CROP && !inPip) {
-                if (targetRatio > containerRatio) {
-                    outH = containerH;
-                    outW = Math.round(containerH * targetRatio);
-                } else {
-                    outW = containerW;
-                    outH = Math.round(containerW / targetRatio);
-                }
+            if (targetRatio > containerRatio) {
+                outW = containerW;
+                outH = Math.round(containerW / targetRatio);
             } else {
-                if (targetRatio > containerRatio) {
-                    outW = containerW;
-                    outH = Math.round(containerW / targetRatio);
-                } else {
-                    outH = containerH;
-                    outW = Math.round(containerH * targetRatio);
-                }
+                outH = containerH;
+                outW = Math.round(containerH * targetRatio);
             }
         }
         videoTextureView.setLayoutParams(new FrameLayout.LayoutParams(outW, outH, Gravity.CENTER));
         if (mediaPlayer != null) {
             mediaPlayer.setSurfaceContainerSize(outW, outH);
+            mediaPlayer.setDisplayAspectMode(stretchFull || fixedBoxRatio, outW, outH);
         }
     }
 

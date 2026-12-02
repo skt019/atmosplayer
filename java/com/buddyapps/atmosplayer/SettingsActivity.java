@@ -112,6 +112,16 @@ public class SettingsActivity extends Activity {
     private void populateSettings() {
         contentList.removeAllViews();
 
+        // 0. Offline Multi-Phone Music Sharing (Right at top above Settings!)
+        addSectionHeader("Music Sharing (Offline Multi-Phone)");
+        addActionRow("📡 Music Sharing Studio (4-5+ Phones)",
+                "Host or Join synchronized offline music across multiple phones + Bluetooth Share",
+                new Runnable() {
+                    @Override public void run() {
+                        PartyShareDialogHelper.showDialog(SettingsActivity.this, null);
+                    }
+                });
+
         // 1. Appearance & Theme
         addSectionHeader("Appearance & Theme");
         addChoiceRow("App Theme", settings.getTheme(), SettingsStore.THEMES, new ChoiceCb() {
@@ -131,7 +141,7 @@ public class SettingsActivity extends Activity {
         addChoiceRow("Auto-Rotation Mode", settings.getRotateMode(), SettingsStore.ROTATE_MODES, new ChoiceCb() {
             @Override public void onPicked(int idx, String val) { settings.setRotateMode(val); }
         });
-        final String[] aspectLabels = {"Auto Fit", "Full (Stretch)", "Crop", "16:9", "4:3"};
+        final String[] aspectLabels = {"Auto Fit", "Full Screen (Stretch)", "16:9", "4:3"};
         int curAspect = Math.max(0, Math.min(aspectLabels.length - 1, settings.getDefaultAspect()));
         addChoiceRow("Default Aspect Ratio", aspectLabels[curAspect], aspectLabels, new ChoiceCb() {
             @Override public void onPicked(int idx, String val) { settings.setDefaultAspect(idx); }

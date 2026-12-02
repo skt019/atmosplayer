@@ -1,0 +1,7 @@
+iPlay v8.5 — Smart Back History, Full-Screen Stretch & Multi-Phone Offline Music Sharing
+
+- Smart Tab Back History: Pressing Back steps smoothly back through recently visited tabs and sub-folders instead of abruptly closing the app (with double-Back exit confirmation on home tab)
+- True Full-Screen Stretch (No Crop): Replaced Video Player cropping with edge-to-edge Full Stretch across both LibVLC (setAspectRatio + scale) and Android MediaPlayer
+- Offline Multi-Phone Music Sharing Studio (placed directly above Settings):
+  * Host / Join Sync Party over local Hotspot / Wi-Fi / LAN (zero internet required) with UDP auto-discovery & NTP clock-offset sync so 4-5+ phones play the exact same offline track together simultaneously
+  * 1-tap Offline Bluetooth Song Share & Android Bluetooth/Auracast multi-audio settings shortcut

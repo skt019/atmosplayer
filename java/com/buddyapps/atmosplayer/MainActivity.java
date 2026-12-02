@@ -101,6 +101,8 @@ public class MainActivity extends Activity {
     private String iptvCategoryFilter = "All";
     private boolean iptvFavOnly = false;
     private boolean iptvAutoSyncedOnce = false;
+    private final List<Integer> tabHistory = new ArrayList<>();
+    private long lastBackExitTapMs = 0L;
     private MediaRepository.LibraryData library = new MediaRepository.LibraryData();
 
     private final ExecutorService bgExecutor = Executors.newSingleThreadExecutor();
@@ -220,9 +222,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Ultra-Smooth & Crash-Free Performance: Moved LibVLC native stop/release off the main UI thread (eliminates freezes & ANRs), cached IPTV channels in RAM for 0ms scrolling, fixed 60ms 8D Orbit EQ churn & guarded async dialogs.",
-                "• Pure Hindi & Bhojpuri Working IPTV + Star Sports: Update automatically tests all channels (~330+ verified working Hindi & Bhojpuri channels including Star Sports Khel HD, DD Sports HD, Aaj Tak HD, B4U Bhojpuri, 9XM, Dangal & Kids!) and hides dead links automatically.",
-                "• YouTube Quality Picker & Editable Settings: Tap 'Auto / 1080p / 720p / 480p / 360p' during playback, and edit/update/delete IPTV URLs anytime in Settings."
+                "• Back Navigation History (No Sudden Exit): Pressing Back returns to your previously visited tabs/folders step by step and asks double-Back confirmation before exiting.",
+                "• Full Screen Stretch (Zero Crop): Selecting 'Full Stretch' in Video Player now stretches ANY video cleanly edge-to-edge on both LibVLC and Android MediaPlayer without cropping!",
+                "• Offline Multi-Phone Music Sharing (Right Above Settings): Host or Join a local Hotspot/Wi-Fi Sync Party to play the exact same offline song simultaneously on 4-5+ phones (plus Bluetooth offline share & Auracast shortcut)!"
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -756,6 +758,12 @@ public class MainActivity extends Activity {
                 openStreamUrlDialog();
             }
         });
+        addMenuRow(card, "📡 Music Sharing (Multi-Phone)", new Runnable() {
+            @Override public void run() {
+                popup.dismiss();
+                PartyShareDialogHelper.showDialog(MainActivity.this, library.allMusic);
+            }
+        });
         addMenuRow(card, "⚙  Settings", new Runnable() {
             @Override public void run() {
                 popup.dismiss();
@@ -941,6 +949,15 @@ public class MainActivity extends Activity {
     }
 
     private void switchTab(int tab) {
+        switchTabInternal(tab, true);
+    }
+
+    private void switchTabInternal(int tab, boolean recordHistory) {
+        if (recordHistory && tab != activeTab) {
+            tabHistory.remove(Integer.valueOf(activeTab));
+            tabHistory.add(activeTab);
+            if (tabHistory.size() > 20) tabHistory.remove(0);
+        }
         activeTab = tab;
         openedFolder = null;
         openedMusicFolder = null;
@@ -3666,8 +3683,19 @@ public class MainActivity extends Activity {
             iptvFavOnly = false;
             rebuildSubHeader();
             rebuildVisibleRows();
+        } else if (!tabHistory.isEmpty()) {
+            int prevTab = tabHistory.remove(tabHistory.size() - 1);
+            switchTabInternal(prevTab, false);
+        } else if (activeTab != TAB_RECENT) {
+            switchTabInternal(TAB_RECENT, false);
         } else {
-            super.onBackPressed();
+            long now = System.currentTimeMillis();
+            if (now - lastBackExitTapMs < 2000L) {
+                super.onBackPressed();
+            } else {
+                lastBackExitTapMs = now;
+                Toast.makeText(this, "Press Back again to exit iPlay", Toast.LENGTH_SHORT).show();
+            }
         }
     }
 

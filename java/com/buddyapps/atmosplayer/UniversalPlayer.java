@@ -271,6 +271,20 @@ public class UniversalPlayer {
         }
     }
 
+    /** Stretch LibVLC video output cleanly to target container aspect (no black bars, no cropping). */
+    public void setDisplayAspectMode(boolean stretchOrFixedRatio, int outW, int outH) {
+        if (usingVlc && vlcMp != null && !released) {
+            try {
+                vlcMp.setScale(0f);
+                if (stretchOrFixedRatio && outW > 0 && outH > 0) {
+                    vlcMp.setAspectRatio(outW + ":" + outH);
+                } else {
+                    vlcMp.setAspectRatio(null);
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
     public void openAndPrepareAsync(String uriStr) {
         released = false;
         prepared = false;
