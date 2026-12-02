@@ -1,0 +1,5 @@
+iPlay v5.0 — No Track • No Ads • Open Source (MIT):
+- Fixed Dolby Atmos DSP + Live 🎧 7.1 Surround Test: Native HAL Equalizer + tight BassBoost + clean Virtualizer ensure audible Dolby Atmos 7.1 clarity across Speaker, Wired & Bluetooth
+- Ultra-Glassy Liquid Glass Look Theme + Dark Rainbow Developer Badge
+- 🌙 Built-in Ambient & Sleep Audio Studio (Midnight Rain, Ocean Waves, Deep Cosmic 432Hz Pad, 7.1 Spatial Demo)
+- 9 Bundled HD Studio Cover Themes (🎨 Cover Switcher), Video/Music A-B Loop (🔁), Listen Audio-Only Video Mode (🎧), 2-line Pro Nav & Library Stats (📊)

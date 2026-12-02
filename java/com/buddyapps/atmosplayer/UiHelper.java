@@ -2,11 +2,25 @@ package com.buddyapps.atmosplayer;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
 import android.graphics.Insets;
+import android.graphics.LinearGradient;
 import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.TextPaint;
+import android.text.style.CharacterStyle;
+import android.text.style.UpdateAppearance;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -41,16 +55,16 @@ public class UiHelper {
         String t = new SettingsStore(ctx).getTheme();
         if (SettingsStore.THEME_GLASS.equals(t)) {
             BG_DARK = Color.parseColor("#000000");
-            BG_CARD = Color.argb(28, 255, 255, 255);
-            BG_MODAL = Color.argb(238, 10, 14, 24);
-            BG_ELEVATED = Color.argb(46, 255, 255, 255);
-            BG_NAV = Color.argb(215, 7, 10, 18);
+            BG_CARD = Color.argb(36, 255, 255, 255);
+            BG_MODAL = Color.argb(228, 8, 12, 22);
+            BG_ELEVATED = Color.argb(56, 255, 255, 255);
+            BG_NAV = Color.argb(185, 8, 11, 20);
             ACCENT = Color.parseColor("#38BDF8");
-            ACCENT_DIM = Color.argb(60, 56, 189, 248);
+            ACCENT_DIM = Color.argb(72, 56, 189, 248);
             PURPLE = Color.parseColor("#C084FC");
             TEXT_PRIMARY = Color.parseColor("#FFFFFF");
             TEXT_SECONDARY = Color.parseColor("#CBD5E1");
-            BORDER_SUBTLE = Color.argb(72, 255, 255, 255);
+            BORDER_SUBTLE = Color.argb(115, 255, 255, 255);
             return;
         }
         if (SettingsStore.THEME_AMOLED.equals(t)) {
@@ -196,17 +210,99 @@ public class UiHelper {
     public static void applyRootBackdrop(View root, Context ctx) {
         if (root == null) return;
         if (isGlassTheme(ctx)) {
-            GradientDrawable bg = new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{
-                            Color.parseColor("#0A1326"),
-                            Color.parseColor("#000000"),
-                            Color.parseColor("#090614")
-                    });
-            root.setBackground(bg);
+            root.setBackground(new GlassBackdropDrawable());
         } else {
             root.setBackgroundColor(BG_DARK);
         }
+    }
+
+    public static void applyGlassDock(View dock, Context ctx, boolean topRounded) {
+        if (dock == null) return;
+        if (!isGlassTheme(ctx)) {
+            dock.setBackgroundColor(BG_NAV);
+            return;
+        }
+        GradientDrawable glass = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(68, 255, 255, 255), Color.argb(22, 16, 24, 42)});
+        float r = dp(ctx, 18);
+        if (topRounded) {
+            glass.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        } else {
+            glass.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
+        }
+        glass.setStroke(dp(ctx, 1), Color.argb(110, 255, 255, 255));
+        dock.setBackground(glass);
+    }
+
+    /** Deep dark-rainbow gradient applied cleanly onto the developer's name. */
+    public static void applyDarkRainbowDevText(final TextView tv, String fullText, final String devName) {
+        if (tv == null || fullText == null) return;
+        final int[] darkRainbow = new int[]{
+                Color.parseColor("#DC2626"),
+                Color.parseColor("#D97706"),
+                Color.parseColor("#65A30D"),
+                Color.parseColor("#0284C7"),
+                Color.parseColor("#4338CA"),
+                Color.parseColor("#7E22CE")
+        };
+        int start = fullText.indexOf(devName);
+        if (start < 0) {
+            tv.setText(fullText);
+            return;
+        }
+        SpannableString ss = new SpannableString(fullText);
+        ss.setSpan(new CharacterStyle() {
+            @Override
+            public void updateDrawState(TextPaint tp) {
+                tp.setFakeBoldText(true);
+                float w = Math.max(120f, tp.measureText(devName));
+                tp.setShader(new LinearGradient(
+                        0f, 0f, w, 0f, darkRainbow, null, Shader.TileMode.MIRROR));
+            }
+        }, start, start + devName.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        tv.setText(ss);
+    }
+
+    private static final class GlassBackdropDrawable extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        @Override
+        public void draw(Canvas canvas) {
+            int w = getBounds().width();
+            int h = getBounds().height();
+            if (w <= 0 || h <= 0) return;
+
+            paint.setShader(null);
+            paint.setColor(Color.parseColor("#000000"));
+            canvas.drawRect(0, 0, w, h, paint);
+
+            // Top-left cyan liquid orb
+            paint.setShader(new RadialGradient(
+                    w * 0.14f, h * 0.14f, Math.max(w, h) * 0.45f,
+                    new int[]{Color.argb(85, 56, 189, 248), Color.argb(25, 14, 116, 144), Color.TRANSPARENT},
+                    null, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+
+            // Center-right royal violet orb
+            paint.setShader(new RadialGradient(
+                    w * 0.88f, h * 0.44f, Math.max(w, h) * 0.48f,
+                    new int[]{Color.argb(80, 168, 85, 247), Color.argb(24, 91, 33, 182), Color.TRANSPARENT},
+                    null, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+
+            // Bottom-left neon magenta orb
+            paint.setShader(new RadialGradient(
+                    w * 0.25f, h * 0.85f, Math.max(w, h) * 0.44f,
+                    new int[]{Color.argb(65, 236, 72, 153), Color.argb(18, 131, 24, 67), Color.TRANSPARENT},
+                    null, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+            paint.setShader(null);
+        }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(ColorFilter colorFilter) {}
+        @Override public int getOpacity() { return PixelFormat.OPAQUE; }
     }
 
     public static boolean isLightTheme(Context ctx) {
@@ -230,16 +326,30 @@ public class UiHelper {
         return roundRect(fillColor, dp(ctx, radiusDp));
     }
 
-    public static GradientDrawable borderedRectPx(Context ctx, int fillColor, int strokeColor, int strokeDp, int radiusDp) {
-        GradientDrawable d;
-        if (fillColor == BG_CARD && isGlassTheme(ctx)) {
-            d = new GradientDrawable(
+    public static Drawable borderedRectPx(Context ctx, int fillColor, int strokeColor, int strokeDp, int radiusDp) {
+        if (isGlassTheme(ctx) && (fillColor == BG_CARD || fillColor == BG_ELEVATED)) {
+            int rad = dp(ctx, radiusDp);
+            GradientDrawable body = new GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{Color.argb(42, 255, 255, 255), Color.argb(16, 255, 255, 255)});
-        } else {
-            d = new GradientDrawable();
-            d.setColor(fillColor);
+                    fillColor == BG_ELEVATED
+                            ? new int[]{Color.argb(72, 255, 255, 255), Color.argb(32, 255, 255, 255)}
+                            : new int[]{Color.argb(58, 255, 255, 255), Color.argb(18, 255, 255, 255), Color.argb(34, 255, 255, 255)});
+            body.setCornerRadius(rad);
+            body.setStroke(dp(ctx, strokeDp), strokeColor);
+
+            // Specular inner rim glow layer for extra glassy depth
+            GradientDrawable innerRim = new GradientDrawable();
+            innerRim.setCornerRadius(Math.max(1, rad - dp(ctx, 1)));
+            innerRim.setColor(Color.TRANSPARENT);
+            innerRim.setStroke(dp(ctx, 1), Color.argb(48, 255, 255, 255));
+
+            LayerDrawable ld = new LayerDrawable(new Drawable[]{body, innerRim});
+            int inset = dp(ctx, 1);
+            ld.setLayerInset(1, inset, inset, inset, inset);
+            return ld;
         }
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fillColor);
         d.setStroke(dp(ctx, strokeDp), strokeColor);
         d.setCornerRadius(dp(ctx, radiusDp));
         return d;

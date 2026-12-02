@@ -158,6 +158,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private int videoHeight = 9;
     private int manualRotateState = 0; // 0=from settings/auto, 1=landscape, 2=portrait
     private int sleepMinutes = 0;
+    private int abLoopStartMs = -1;
+    private int abLoopEndMs = -1;
 
     private LinearLayout topBar;
     private LinearLayout bottomBar;
@@ -774,7 +776,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         musicFallbackArtIv.setAlpha(0.55f);
         musicFallbackArtIv.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        Bitmap coverArt = loadAssetBitmap("studio_music_cover.png", 2);
+        String coverAssetPath = SettingsStore.STUDIO_COVERS[settings.getStudioCoverIndex()];
+        Bitmap coverArt = loadAssetBitmap(coverAssetPath, 2);
         if (coverArt != null) {
             musicFallbackArtIv.setImageBitmap(coverArt);
         }
@@ -1005,6 +1008,23 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             @Override public void onClick(View v) { showAtmosOverlay(); }
         });
         actionPillsRow.addView(musicAtmosChipTv);
+
+        TextView coverPillBtn = new TextView(this);
+        coverPillBtn.setText("🎨");
+        coverPillBtn.setTextSize(13);
+        coverPillBtn.setGravity(Gravity.CENTER);
+        coverPillBtn.setBackground(UiHelper.borderedRectPx(
+                this, Color.argb(185, 20, 25, 38), UiHelper.BORDER_SUBTLE, 1, 18));
+        coverPillBtn.setPadding(UiHelper.dp(this, 11), UiHelper.dp(this, 7),
+                UiHelper.dp(this, 11), UiHelper.dp(this, 7));
+        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cpLp.leftMargin = UiHelper.dp(this, 8);
+        coverPillBtn.setLayoutParams(cpLp);
+        coverPillBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { cycleStudioCover(); }
+        });
+        actionPillsRow.addView(coverPillBtn);
         musicInfoDeck.addView(actionPillsRow);
 
         LinearLayout upNextRow = new LinearLayout(this);
@@ -1592,9 +1612,16 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             menu.getMenu().add(0, 1, 0, "⟳  Rotate Screen");
             menu.getMenu().add(0, 2, 1, "🔒  Lock Screen");
             menu.getMenu().add(0, 3, 2, "✨  Video Enhance HD");
+            menu.getMenu().add(0, 6, 3, "🎧  Listen Audio Only");
+        } else {
+            menu.getMenu().add(0, 7, 2, "🎨  Switch Studio Cover");
         }
-        menu.getMenu().add(0, 4, 3, "⏱  Sleep Timer" + (sleepMinutes > 0 ? " (" + sleepMinutes + "m)" : ""));
-        menu.getMenu().add(0, 5, 4, "⚙  Player Settings");
+        String abLabel = abLoopStartMs < 0
+                ? "🔁  A-B Loop (Set Point A)"
+                : (abLoopEndMs < 0 ? "🔁  A-B Loop (Set Point B)" : "🔁  Clear A-B Loop");
+        menu.getMenu().add(0, 8, 4, abLabel);
+        menu.getMenu().add(0, 4, 5, "⏱  Sleep Timer" + (sleepMinutes > 0 ? " (" + sleepMinutes + "m)" : ""));
+        menu.getMenu().add(0, 5, 6, "⚙  Player Settings");
         menu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override
             public boolean onMenuItemClick(MenuItem item) {
@@ -1604,10 +1631,53 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                 else if (id == 3) showVideoEnhanceOverlay();
                 else if (id == 4) showSleepTimerDialog();
                 else if (id == 5) startActivity(new Intent(PlayerActivity.this, SettingsActivity.class));
+                else if (id == 6) switchVideoToAudioOnly();
+                else if (id == 7) cycleStudioCover();
+                else if (id == 8) handleAbLoopTap();
                 return true;
             }
         });
         menu.show();
+    }
+
+    private void cycleStudioCover() {
+        int next = (settings.getStudioCoverIndex() + 1) % SettingsStore.STUDIO_COVERS.length;
+        settings.setStudioCoverIndex(next);
+        Bitmap bmp = loadAssetBitmap(SettingsStore.STUDIO_COVERS[next], 2);
+        if (bmp != null) {
+            if (musicFallbackArtIv != null) musicFallbackArtIv.setImageBitmap(bmp);
+            if (musicCenterFallbackIv != null) musicCenterFallbackIv.setImageBitmap(bmp);
+        }
+        showHud("🎨 Studio Cover #" + (next + 1));
+    }
+
+    private void switchVideoToAudioOnly() {
+        if (currentIndex < 0 || currentIndex >= queueIsAudio.size() || isCurrentAudio()) return;
+        queueIsAudio.set(currentIndex, true);
+        playAtIndex(currentIndex);
+        showHud("🎧 Audio-Only Background Mode");
+    }
+
+    private void handleAbLoopTap() {
+        MediaPlayer mp = activePlayer();
+        if (!activePrepared() || mp == null) return;
+        int pos = Math.max(0, mp.getCurrentPosition());
+        if (abLoopStartMs < 0) {
+            abLoopStartMs = pos;
+            abLoopEndMs = -1;
+            showHud("🔁 Point A set at " + VideoItem.formatDuration(pos));
+        } else if (abLoopEndMs < 0) {
+            if (pos <= abLoopStartMs + 1000) {
+                Toast.makeText(this, "Point B must be after Point A", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            abLoopEndMs = pos;
+            showHud("🔁 Looping " + VideoItem.formatDuration(abLoopStartMs) + " – " + VideoItem.formatDuration(abLoopEndMs));
+        } else {
+            abLoopStartMs = -1;
+            abLoopEndMs = -1;
+            showHud("🔁 A-B Loop Cleared");
+        }
     }
 
     private TextView makeTopAction(String text) {
@@ -1990,6 +2060,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private void playAtIndex(int index) {
         if (queueUris.isEmpty()) return;
         saveCurrentPosition();
+        abLoopStartMs = -1;
+        abLoopEndMs = -1;
         hideSeekPreview();
         if (seekPreviewIv != null) seekPreviewIv.setImageDrawable(null);
         lastFetchedTargetMs = -1;
@@ -2023,7 +2095,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             if (!audio && surfaceReady && videoSurface != null) {
                 mediaPlayer.setSurface(videoSurface);
             }
-            mediaPlayer.setDataSource(this, uri);
+            DolbyAudioEngine.setMediaDataSource(this, mediaPlayer, uriStr);
             mediaPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
                 @Override
                 public void onPrepared(MediaPlayer mp) {
@@ -2536,7 +2608,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         overlayContainer.removeAllViews();
         ScrollView scroll = new ScrollView(this);
         scroll.setBackground(UiHelper.borderedRectPx(
-                this, UiHelper.BG_CARD, UiHelper.ACCENT_DIM, 1, 16));
+                this, UiHelper.BG_MODAL, UiHelper.ACCENT_DIM, 1, 16));
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -2766,7 +2838,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(UiHelper.borderedRectPx(
-                this, UiHelper.BG_CARD, UiHelper.BORDER_SUBTLE, 1, 16));
+                this, UiHelper.BG_MODAL, UiHelper.BORDER_SUBTLE, 1, 16));
         int pad = UiHelper.dp(this, 14);
         box.setPadding(pad, pad, pad, pad);
         box.setOnClickListener(new View.OnClickListener() {
@@ -2886,6 +2958,11 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             try {
                 int pos = mp.getCurrentPosition();
                 int dur = Math.max(0, mp.getDuration());
+                if (abLoopStartMs >= 0 && abLoopEndMs > abLoopStartMs + 500 && pos >= abLoopEndMs) {
+                    if (isServiceAudioActive()) MusicPlaybackService.getInstance().seekTo(abLoopStartMs);
+                    else mp.seekTo(abLoopStartMs);
+                    pos = abLoopStartMs;
+                }
                 seekBar.setProgress(pos);
                 String posStr = VideoItem.formatDuration(pos);
                 currentTimeTv.setText(posStr);

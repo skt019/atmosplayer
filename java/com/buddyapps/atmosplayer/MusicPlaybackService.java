@@ -598,7 +598,7 @@ public class MusicPlaybackService extends Service {
         try {
             mediaPlayer.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
             mediaPlayer.setAudioAttributes(DolbyAudioEngine.buildMediaAudioAttributes(true));
-            mediaPlayer.setDataSource(this, uri);
+            DolbyAudioEngine.setMediaDataSource(this, mediaPlayer, uriStr);
             mediaPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
                 @Override
                 public void onPrepared(MediaPlayer mp) {

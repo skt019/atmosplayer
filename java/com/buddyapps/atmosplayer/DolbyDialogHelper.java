@@ -3,6 +3,7 @@ package com.buddyapps.atmosplayer;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -520,13 +521,69 @@ public class DolbyDialogHelper {
         brLp.topMargin = UiHelper.dp(activity, 14);
         btnRow.setLayoutParams(brLp);
 
+        final Button[] testBtnHolder = new Button[1];
+        final android.media.MediaPlayer[] testMpHolder = new android.media.MediaPlayer[1];
+
+        Button testBtn = new Button(activity);
+        testBtn.setText("🎧 7.1 Test");
+        testBtn.setAllCaps(false);
+        testBtn.setTextSize(11.5f);
+        testBtn.setTextColor(UiHelper.ACCENT);
+        testBtn.setBackground(UiHelper.borderedRectPx(
+                activity, UiHelper.BG_ELEVATED, UiHelper.ACCENT, 1, 10));
+        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, UiHelper.dp(activity, 40));
+        tbLp.rightMargin = UiHelper.dp(activity, 8);
+        testBtn.setPadding(UiHelper.dp(activity, 12), 0, UiHelper.dp(activity, 12), 0);
+        testBtn.setLayoutParams(tbLp);
+        testBtnHolder[0] = testBtn;
+        testBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (testMpHolder[0] != null) {
+                    try { testMpHolder[0].stop(); } catch (Throwable ignored) {}
+                    try { testMpHolder[0].release(); } catch (Throwable ignored) {}
+                    testMpHolder[0] = null;
+                    if (audioSessionId > 0) engine.attachToSession(audioSessionId);
+                    testBtnHolder[0].setText("🎧 7.1 Test");
+                    return;
+                }
+                try {
+                    final android.media.MediaPlayer mp = new android.media.MediaPlayer();
+                    mp.setAudioAttributes(DolbyAudioEngine.buildMediaAudioAttributes(true));
+                    DolbyAudioEngine.setMediaDataSource(
+                            activity, mp, DolbyAudioEngine.ASSET_PREFIX + "ambient/dolby_71_test.wav");
+                    mp.setOnPreparedListener(new android.media.MediaPlayer.OnPreparedListener() {
+                        @Override public void onPrepared(android.media.MediaPlayer prepared) {
+                            engine.attachToSession(prepared.getAudioSessionId());
+                            prepared.start();
+                            testBtnHolder[0].setText("⏹ Stop Test");
+                        }
+                    });
+                    mp.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() {
+                        @Override public void onCompletion(android.media.MediaPlayer finished) {
+                            try { finished.release(); } catch (Throwable ignored) {}
+                            testMpHolder[0] = null;
+                            if (audioSessionId > 0) engine.attachToSession(audioSessionId);
+                            if (testBtnHolder[0] != null) testBtnHolder[0].setText("🎧 7.1 Test");
+                        }
+                    });
+                    mp.prepareAsync();
+                    testMpHolder[0] = mp;
+                } catch (Throwable t) {
+                    Toast.makeText(activity, "Could not start 7.1 test", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        btnRow.addView(testBtn);
+
         Button sysBtn = new Button(activity);
-        sysBtn.setText("Phone Dolby EQ");
+        sysBtn.setText("Phone EQ");
         sysBtn.setAllCaps(false);
-        sysBtn.setTextSize(12);
+        sysBtn.setTextSize(11.5f);
         sysBtn.setTextColor(UiHelper.TEXT_PRIMARY);
         sysBtn.setBackground(UiHelper.borderedRectPx(
-                activity, UiHelper.BG_ELEVATED, UiHelper.ACCENT, 1, 10));
+                activity, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 10));
         sysBtn.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(activity, 40), 1f));
         sysBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -538,6 +595,18 @@ public class DolbyDialogHelper {
             }
         });
         btnRow.addView(sysBtn);
+
+        scroll.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) {
+                if (testMpHolder[0] != null) {
+                    try { testMpHolder[0].stop(); } catch (Throwable ignored) {}
+                    try { testMpHolder[0].release(); } catch (Throwable ignored) {}
+                    testMpHolder[0] = null;
+                    if (audioSessionId > 0) engine.attachToSession(audioSessionId);
+                }
+            }
+        });
 
         if (onClose != null) {
             Button closeBtn = new Button(activity);

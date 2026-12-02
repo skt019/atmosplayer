@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.AssetFileDescriptor;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
@@ -66,6 +67,21 @@ public class DolbyAudioEngine {
     private static final String KEY_STUDIO_MBC = "atmos_studio_mbc";
     private static final String KEY_BT_ATMOS = "atmos_bt_optimize";
     private static final int EFFECT_PRIORITY = 10;
+    public static final String ASSET_PREFIX = "asset:///android_asset/";
+
+    public static void setMediaDataSource(Context ctx, MediaPlayer mp, String uriStr) throws java.io.IOException {
+        if (uriStr != null && uriStr.startsWith(ASSET_PREFIX)) {
+            String assetPath = uriStr.substring(ASSET_PREFIX.length());
+            AssetFileDescriptor afd = ctx.getAssets().openFd(assetPath);
+            try {
+                mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            } finally {
+                afd.close();
+            }
+        } else {
+            mp.setDataSource(ctx, android.net.Uri.parse(uriStr));
+        }
+    }
 
     public static class OutputRouteInfo {
         public boolean isBluetooth;
@@ -410,9 +426,10 @@ public class DolbyAudioEngine {
         try { presetReverb = new PresetReverb(EFFECT_PRIORITY, audioSessionId); } catch (Throwable ignored) { presetReverb = null; }
         if (Build.VERSION.SDK_INT >= 28) {
             try {
+                // Pure anti-clipping Limiter stage only (no MBC/PostEq fighting hardware Equalizer)
                 DynamicsProcessing.Config cfg = new DynamicsProcessing.Config.Builder(
                         DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                        2, false, 0, true, 3, true, 5, true
+                        2, false, 0, false, 0, false, 0, true
                 ).build();
                 dynamicsProcessing = new DynamicsProcessing(EFFECT_PRIORITY, audioSessionId, cfg);
             } catch (Throwable ignored) {
@@ -451,7 +468,6 @@ public class DolbyAudioEngine {
         OutputRouteInfo route = getActiveOutputRoute();
         boolean isBt = route.isBluetooth;
         boolean btTune = isBt && isBluetoothAtmosBoostEnabled();
-        boolean sysSpatialOn = isSystemSpatializerActive();
         boolean atmos71 = isAtmos71Enabled();
         int vModeIdx = getVirtualModeIndex();
         int clarity = getCrystalClarity();
@@ -462,11 +478,10 @@ public class DolbyAudioEngine {
         float lfeScale = atmos71 ? (getSpeakerLevel(3) / 100f) : 1.0f;
         float centerScale = atmos71 ? (getSpeakerLevel(2) / 100f) : 1.0f;
 
-        // 1) Virtualizer: avoid double-spatializing with system BT Spatializer and cap BT HRTF strength
-        //    to prevent phase comb-filtering ("blurred" audio over AAC/SBC).
+        // 1) Virtualizer: crisp 3D spatial width; capped <=460 on Bluetooth to prevent phase blur
         if (virtualizer != null) {
             try {
-                boolean virtOn = enabled && surround > 30 && !(isBt && sysSpatialOn);
+                boolean virtOn = enabled && surround > 25;
                 virtualizer.setEnabled(virtOn);
                 if (virtOn) {
                     int preferredMode;
@@ -475,11 +490,9 @@ public class DolbyAudioEngine {
                     } else if (vModeIdx == 2) {
                         preferredMode = Virtualizer.VIRTUALIZATION_MODE_TRANSAURAL;
                     } else {
-                        preferredMode = isBt
-                                ? Virtualizer.VIRTUALIZATION_MODE_AUTO
-                                : (route.isHeadphones
-                                        ? Virtualizer.VIRTUALIZATION_MODE_BINAURAL
-                                        : Virtualizer.VIRTUALIZATION_MODE_TRANSAURAL);
+                        preferredMode = route.isHeadphones
+                                ? Virtualizer.VIRTUALIZATION_MODE_BINAURAL
+                                : Virtualizer.VIRTUALIZATION_MODE_AUTO;
                     }
                     int[] modeFallbacks = new int[]{
                             preferredMode,
@@ -497,7 +510,7 @@ public class DolbyAudioEngine {
                         } catch (Throwable ignored) {}
                     }
                     if (virtualizer.getStrengthSupported()) {
-                        float cap = isBt ? (btTune ? 380f : 320f) : (route.isHeadphones ? 680f : 620f);
+                        float cap = isBt ? (btTune ? 460f : 380f) : (route.isHeadphones ? 760f : 700f);
                         float rawRatio = Math.max(0f, Math.min(1f, surround / 1000f));
                         if (PROFILE_VOICE.equals(profile)) cap *= 0.45f;
                         else if (!atmos71) cap *= 0.72f;
@@ -508,82 +521,22 @@ public class DolbyAudioEngine {
             } catch (Throwable ignored) {}
         }
 
-        // 2) DynamicsProcessing (single clean mastering stage with negative headroom so BT never clips)
-        boolean dpActive = false;
-        if (Build.VERSION.SDK_INT >= 28 && dynamicsProcessing != null) {
-            try {
-                boolean wantDp = enabled && studioMbc && !PROFILE_CUSTOM.equals(profile);
-                dynamicsProcessing.setEnabled(wantDp);
-                dpActive = wantDp && dynamicsProcessing.getEnabled();
-                if (dpActive) {
-                    float maxBassDb = isBt ? 2.4f : 3.4f;
-                    float maxClarityDb = isBt ? 2.8f : 3.8f;
-                    float bassDb = PROFILE_VOICE.equals(profile) ? -1.5f
-                            : (bass / 1000f) * maxBassDb * lfeScale;
-                    float midDb = (dialogue / 1000f) * (isBt ? 1.8f : 2.2f) * centerScale;
-                    float clarityDb = (clarity / 1000f) * maxClarityDb;
-                    if (night) { bassDb = -2.0f; midDb += 2.0f; }
-
-                    // Negative input headroom prevents AAC/SBC encoder saturation & transient blur
-                    dynamicsProcessing.setInputGainAllChannelsTo(isBt ? -1.5f : -0.5f);
-
-                    // Disable heavy MBC pumping on Bluetooth so vocals & instruments stay clean and crisp
-                    DynamicsProcessing.Mbc mbc = new DynamicsProcessing.Mbc(!isBt, !isBt, 3);
-                    if (!isBt) {
-                        float[] ratios = {1.5f, 1.4f, 1.5f};
-                        float[] thresh = {-20f, -18f, -18f};
-                        float[] cutoffs = {260f, 2800f, 16000f};
-                        for (int b = 0; b < 3; b++) {
-                            DynamicsProcessing.MbcBand band = new DynamicsProcessing.MbcBand(
-                                    true, cutoffs[b], 8f, 80f, ratios[b], thresh[b],
-                                    4f, -55f, 1.0f, 0f, 0.5f);
-                            mbc.setBand(b, band);
-                        }
-                    }
-                    dynamicsProcessing.setMbcAllChannelsTo(mbc);
-
-                    float lowShelf = bassDb * (PROFILE_MUSIC.equals(profile) || PROFILE_CINEMA71.equals(profile) ? 1.0f : 0.75f);
-                    DynamicsProcessing.Eq postEq = new DynamicsProcessing.Eq(true, true, 5);
-                    float[] eqCutoffs = {90f, 320f, 1200f, 4500f, 12000f};
-                    float[] eqGains = {
-                            lowShelf,
-                            0.2f,
-                            PROFILE_VOICE.equals(profile) ? (midDb + 1.5f) : (midDb * 0.55f),
-                            clarityDb * 0.75f,
-                            clarityDb * 0.90f
-                    };
-                    for (int b = 0; b < 5; b++) {
-                        postEq.setBand(b, new DynamicsProcessing.EqBand(true, eqCutoffs[b], eqGains[b]));
-                    }
-                    dynamicsProcessing.setPostEqAllChannelsTo(postEq);
-
-                    DynamicsProcessing.Limiter lim = new DynamicsProcessing.Limiter(
-                            true, true, 0, 2.0f, 60f, 2.2f, -0.5f, 0f);
-                    dynamicsProcessing.setLimiterAllChannelsTo(lim);
-                }
-            } catch (Throwable ignored) {
-                dpActive = false;
-            }
-        }
-
-        // 3) Legacy Equalizer: only runs if DynamicsProcessing PostEq is NOT already active (prevents double-EQ clipping)
+        // 2) Hardware/HAL Equalizer ALWAYS drives audible Dolby EQ across Speaker, Wired & Bluetooth
         if (equalizer != null) {
             try {
-                boolean eqOn = enabled && !dpActive;
-                equalizer.setEnabled(eqOn);
-                if (eqOn) {
+                equalizer.setEnabled(enabled);
+                if (enabled) {
                     int effectiveDialogue = Math.round(dialogue * (0.4f + 0.6f * centerScale));
-                    applyProfileEq(equalizer, profile, effectiveDialogue, clarity, night, isBt);
+                    applyProfileEq(equalizer, profile, effectiveDialogue, clarity, night, isBt, btTune);
                 }
             } catch (Throwable ignored) {}
         }
 
-        // 4) BassBoost: keep tight & clean (on Bluetooth + DP active, skip redundant sub-bass boost)
+        // 3) Tight punchy BassBoost (calibrated cleanly for Bluetooth & wired/speaker)
         if (bassBoost != null) {
             try {
-                int bassStrength = isBt
-                        ? (dpActive ? 0 : Math.round(bass * 0.26f * lfeScale))
-                        : Math.round(bass * (dpActive ? 0.35f : 0.70f) * lfeScale);
+                float cap = isBt ? (btTune ? 440f : 360f) : 780f;
+                int bassStrength = Math.round((bass / 1000f) * cap * lfeScale);
                 boolean bassOn = enabled && !night && !PROFILE_VOICE.equals(profile) && bassStrength > 25;
                 bassBoost.setEnabled(bassOn);
                 if (bassOn && bassBoost.getStrengthSupported()) {
@@ -592,16 +545,30 @@ public class DolbyAudioEngine {
             } catch (Throwable ignored) {}
         }
 
-        // 5) LoudnessEnhancer: ONLY engage when user raises Volume Boost > 100% or Night Mode is ON
+        // 4) Pure anti-clipping Limiter on non-Bluetooth (disabled on BT so A2DP HAL stays transparent)
+        if (Build.VERSION.SDK_INT >= 28 && dynamicsProcessing != null) {
+            try {
+                boolean useLimiter = enabled && studioMbc && !isBt;
+                dynamicsProcessing.setEnabled(useLimiter);
+                if (useLimiter && dynamicsProcessing.getEnabled()) {
+                    dynamicsProcessing.setInputGainAllChannelsTo(0f);
+                    DynamicsProcessing.Limiter lim = new DynamicsProcessing.Limiter(
+                            true, true, 0, 1.5f, 50f, 3.0f, -0.5f, 0f);
+                    dynamicsProcessing.setLimiterAllChannelsTo(lim);
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        // 5) LoudnessEnhancer ONLY when user explicitly boosts volume > 100% or enables Night Mode
         if (loudnessEnhancer != null) {
             try {
-                int extraBoostMb = (volBoost - 100) * 20;
+                int extraBoostMb = (volBoost - 100) * 18;
                 int nightMb = night ? 420 : 0;
                 int totalMb = extraBoostMb + nightMb;
                 boolean boostOn = enabled && totalMb > 40;
                 loudnessEnhancer.setEnabled(boostOn);
                 if (boostOn) {
-                    loudnessEnhancer.setTargetGain(Math.min(1500, totalMb));
+                    loudnessEnhancer.setTargetGain(Math.min(1400, totalMb));
                 }
             } catch (Throwable ignored) {}
         }
@@ -623,14 +590,14 @@ public class DolbyAudioEngine {
     }
 
     private void applyProfileEq(Equalizer eq, String profile, int dialogueBoost, int clarity,
-                                boolean night, boolean isBt) {
+                                boolean night, boolean isBt, boolean btTune) {
         short bands = eq.getNumberOfBands();
         short[] range = eq.getBandLevelRange();
         short min = range[0];
         short max = range[1];
-        float btAtten = isBt ? 0.72f : 1.0f;
-        int midBoost = Math.round((dialogueBoost / 1000f) * 260f * btAtten);
-        int trebleBoost = Math.round((clarity / 1000f) * 240f * btAtten);
+        float btScale = isBt ? (btTune ? 0.90f : 0.80f) : 1.0f;
+        int midBoost = Math.round((dialogueBoost / 1000f) * 320f * btScale);
+        int trebleBoost = Math.round((clarity / 1000f) * 340f * btScale);
 
         for (short b = 0; b < bands; b++) {
             int targetMb;
@@ -640,30 +607,30 @@ public class DolbyAudioEngine {
                 int centerHz = eq.getCenterFreq(b) / 1000;
                 if (PROFILE_MOVIE.equals(profile) || PROFILE_CINEMA71.equals(profile)) {
                     boolean c71 = PROFILE_CINEMA71.equals(profile);
-                    if (centerHz <= 120) targetMb = Math.round((c71 ? 290 : 240) * btAtten);
-                    else if (centerHz <= 400) targetMb = 60;
-                    else if (centerHz <= 2500) targetMb = Math.round((c71 ? 210 : 180) * btAtten) + midBoost;
-                    else targetMb = Math.round((c71 ? 290 : 250) * btAtten) + trebleBoost;
+                    if (centerHz <= 120) targetMb = Math.round((c71 ? 520 : 420) * btScale);
+                    else if (centerHz <= 400) targetMb = 120;
+                    else if (centerHz <= 2500) targetMb = Math.round((c71 ? 300 : 240) * btScale) + midBoost;
+                    else targetMb = Math.round((c71 ? 500 : 420) * btScale) + trebleBoost;
                 } else if (PROFILE_MUSIC.equals(profile)) {
-                    if (centerHz <= 120) targetMb = Math.round(300 * btAtten);
-                    else if (centerHz <= 500) targetMb = 50;
-                    else if (centerHz <= 2500) targetMb = 120 + (midBoost / 2);
-                    else targetMb = Math.round(280 * btAtten) + trebleBoost;
+                    if (centerHz <= 120) targetMb = Math.round(540 * btScale);
+                    else if (centerHz <= 500) targetMb = 80;
+                    else if (centerHz <= 2500) targetMb = 180 + (midBoost / 2);
+                    else targetMb = Math.round(480 * btScale) + trebleBoost;
                 } else if (PROFILE_VOICE.equals(profile)) {
-                    if (centerHz <= 150) targetMb = -220;
-                    else if (centerHz <= 600) targetMb = 120;
-                    else if (centerHz <= 4000) targetMb = 320 + midBoost;
-                    else targetMb = 150 + (trebleBoost / 2);
+                    if (centerHz <= 150) targetMb = -260;
+                    else if (centerHz <= 600) targetMb = 140;
+                    else if (centerHz <= 4000) targetMb = 440 + midBoost;
+                    else targetMb = 200 + (trebleBoost / 2);
                 } else {
-                    if (centerHz <= 120) targetMb = Math.round(240 * btAtten);
-                    else if (centerHz <= 1000) targetMb = 120 + (midBoost / 2);
-                    else targetMb = Math.round(250 * btAtten) + trebleBoost;
+                    if (centerHz <= 120) targetMb = Math.round(420 * btScale);
+                    else if (centerHz <= 1000) targetMb = 160 + (midBoost / 2);
+                    else targetMb = Math.round(400 * btScale) + trebleBoost;
                 }
             }
             if (night) {
                 int centerHz = eq.getCenterFreq(b) / 1000;
-                if (centerHz <= 150) targetMb -= 240;
-                else if (centerHz >= 600 && centerHz <= 3500) targetMb += 180;
+                if (centerHz <= 150) targetMb -= 260;
+                else if (centerHz >= 600 && centerHz <= 3500) targetMb += 200;
             }
             short clamped = (short) Math.max(min, Math.min(max, targetMb));
             eq.setBandLevel(b, clamped);

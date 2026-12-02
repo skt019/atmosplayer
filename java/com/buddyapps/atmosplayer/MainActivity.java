@@ -155,8 +155,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkAndShowWhatsNew(boolean forceShow) {
-        int curCode = 27;
-        String verName = "4.6";
+        int curCode = 28;
+        String verName = "5.0";
         try {
             android.content.pm.PackageInfo pi =
                     getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -202,9 +202,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Crystal-Clear Bluetooth Dolby Atmos: Eliminated Bluetooth audio blur & distortion by removing double-EQ/gain stacking, adding negative headroom & avoiding double-virtualization with system Spatializer.",
-                "• Favourite Playlist Split (🎬 Videos & ♫ Music): Favourite songs go straight to Music and favourite videos go straight to Videos with dedicated filter tabs.",
-                "• New Glass Look Theme: Sleek translucent frosted-glass cards with luminous white borders over a deep black canvas."
+                "• Fixed Dolby Atmos Engine + Live 🎧 7.1 Test: Native HAL Equalizer + tight BassBoost + clean Virtualizer now deliver clear Atmos 7.1 sound on Speaker, Wired & Bluetooth—test it live inside Dolby Atmos Studio!",
+                "• Ultra-Glassy Liquid Glass Look + Dark Rainbow Developer Badge: Luminous ambient aurora orbs, specular frosted glass cards/docks & dark rainbow name styling.",
+                "• Pro Additions: 🌙 Ambient & Sleep Audio Studio (Rain, Ocean, Cosmic 432Hz, 7.1 Demo), 9 HD Studio Cover Themes (🎨), Video A-B Loop (🔁), Listen Audio Only (🎧) & Library Stats (📊)."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -335,7 +335,7 @@ public class MainActivity extends Activity {
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(UiHelper.BG_NAV);
+        UiHelper.applyGlassDock(topBar, this, false);
         topBar.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 32),
                 UiHelper.dp(this, 8), UiHelper.dp(this, 10));
 
@@ -558,7 +558,7 @@ public class MainActivity extends Activity {
         miniPlayerBar = new LinearLayout(this);
         miniPlayerBar.setOrientation(LinearLayout.HORIZONTAL);
         miniPlayerBar.setGravity(Gravity.CENTER_VERTICAL);
-        miniPlayerBar.setBackgroundColor(UiHelper.BG_CARD);
+        UiHelper.applyGlassDock(miniPlayerBar, this, true);
         miniPlayerBar.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 7),
                 UiHelper.dp(this, 8), UiHelper.dp(this, 7));
         miniPlayerBar.setVisibility(View.GONE);
@@ -646,19 +646,19 @@ public class MainActivity extends Activity {
         // Bottom Navigation (5 tabs)
         LinearLayout navBar = new LinearLayout(this);
         navBar.setOrientation(LinearLayout.HORIZONTAL);
-        navBar.setBackgroundColor(UiHelper.BG_NAV);
-        navBar.setPadding(UiHelper.dp(this, 4), UiHelper.dp(this, 6),
-                UiHelper.dp(this, 4), UiHelper.dp(this, 14));
+        UiHelper.applyGlassDock(navBar, this, true);
+        navBar.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 6),
+                UiHelper.dp(this, 6), UiHelper.dp(this, 14));
 
-        String[] labels = {"Recent", "Folders", "Music", "Playlists", "All"};
+        String[] labels = {"🎬\nRecent", "📁\nFolders", "🎵\nMusic", "📚\nPlaylists", "🎞\nAll"};
         for (int i = 0; i < 5; i++) {
             final int tabIdx = i;
             TextView tv = new TextView(this);
             tv.setText(labels[i]);
-            tv.setTextSize(12);
+            tv.setTextSize(11);
             tv.setGravity(Gravity.CENTER);
-            tv.setPadding(UiHelper.dp(this, 2), UiHelper.dp(this, 10),
-                    UiHelper.dp(this, 2), UiHelper.dp(this, 10));
+            tv.setPadding(UiHelper.dp(this, 2), UiHelper.dp(this, 7),
+                    UiHelper.dp(this, 2), UiHelper.dp(this, 7));
             tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             tv.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { switchTab(tabIdx); }
@@ -726,6 +726,18 @@ public class MainActivity extends Activity {
                 showQuickThemePicker();
             }
         });
+        addMenuRow(card, "🌙 Ambient & Sleep Audio", new Runnable() {
+            @Override public void run() {
+                popup.dismiss();
+                openAmbientAudioStudio();
+            }
+        });
+        addMenuRow(card, "📊 Library Stats", new Runnable() {
+            @Override public void run() {
+                popup.dismiss();
+                showLibraryStatsDialog();
+            }
+        });
         addMenuRow(card, "🔄 Rescan Videos & Music", new Runnable() {
             @Override public void run() {
                 popup.dismiss();
@@ -771,9 +783,10 @@ public class MainActivity extends Activity {
         aboutBox.addView(verRow);
 
         TextView devTv = new TextView(this);
-        devTv.setText("Developer: Santosh Thakur");
-        devTv.setTextSize(9.5f);
+        devTv.setTextSize(10f);
+        devTv.setTypeface(null, Typeface.BOLD);
         devTv.setTextColor(UiHelper.TEXT_SECONDARY);
+        UiHelper.applyDarkRainbowDevText(devTv, "Developer: Santosh Thakur", "Santosh Thakur");
         aboutBox.addView(devTv);
 
         TextView contactTv = new TextView(this);
@@ -837,6 +850,79 @@ public class MainActivity extends Activity {
                         rebuildVisibleRows();
                     }
                 })
+                .show();
+    }
+
+    private void openAmbientAudioStudio() {
+        final String[] names = {
+                "🎧 Dolby Atmos 7.1 Spatial Demo",
+                "🌧 Midnight Rain Focus",
+                "🌊 Ocean Waves Sleep",
+                "🌌 Deep Cosmic 432Hz Pad"
+        };
+        final String[] files = {
+                "dolby_71_test.wav",
+                "rain_focus.wav",
+                "ocean_waves.wav",
+                "cosmic_432hz.wav"
+        };
+        final String[] artists = {
+                "iPlay 7.1 Surround Test",
+                "iPlay Focus Ambience",
+                "iPlay Sleep Soundscape",
+                "iPlay Deep 432Hz Drone"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("🌙 Ambient & Sleep Audio Studio")
+                .setItems(names, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        List<VideoItem> list = new ArrayList<>();
+                        for (int i = 0; i < files.length; i++) {
+                            VideoItem v = new VideoItem();
+                            v.isAudio = true;
+                            v.uriString = DolbyAudioEngine.ASSET_PREFIX + "ambient/" + files[i];
+                            v.title = names[i];
+                            v.displayName = files[i];
+                            v.artist = artists[i];
+                            v.folderName = "iPlay Ambient Studio";
+                            list.add(v);
+                        }
+                        openPlayer(list, which);
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void showLibraryStatsDialog() {
+        long vidBytes = 0L, musBytes = 0L, privBytes = 0L;
+        for (VideoItem v : library.allVideos) vidBytes += Math.max(0L, v.sizeBytes);
+        for (VideoItem m : library.allMusic) musBytes += Math.max(0L, m.sizeBytes);
+        List<VideoItem> priv = privateVault.getVaultItems();
+        for (VideoItem p : priv) privBytes += Math.max(0L, p.sizeBytes);
+
+        int[] favCounts = {0, 0};
+        for (PlaylistStore.Playlist p : playlistStore.getAll()) {
+            if (PlaylistStore.ID_FAVOURITE.equals(p.id)) {
+                favCounts = countFavouriteSplit(p);
+                break;
+            }
+        }
+        DolbyAudioEngine.OutputRouteInfo route = atmosEngine.getActiveOutputRoute();
+        String msg = "🎬 Total Videos: " + library.allVideos.size() + " (" + VideoItem.formatSize(vidBytes) + ")\n"
+                + "♫ Total Music: " + library.allMusic.size() + " (" + VideoItem.formatSize(musBytes) + ")\n"
+                + "📁 Video Folders: " + library.folders.size() + "  •  Music Folders: " + library.musicFolders.size() + "\n"
+                + "★ Favourites: " + favCounts[0] + " videos, " + favCounts[1] + " music\n"
+                + "🔒 Private Vault: " + (privateVault.hasPin() ? "PIN Protected" : "No PIN Set")
+                + " (" + priv.size() + " hidden • " + VideoItem.formatSize(privBytes) + ")\n\n"
+                + "🎧 Audio Output: " + route.fullStatus + "\n"
+                + "⚡ Dolby Engine: " + atmosEngine.getSystemSpatialStatus() + "\n"
+                + "🛡 Privacy: No Track • No Ads";
+        new AlertDialog.Builder(this)
+                .setTitle("📊 iPlay Library & Audio Stats")
+                .setMessage(msg)
+                .setPositiveButton("Close", null)
                 .show();
     }
 
@@ -1021,6 +1107,15 @@ public class MainActivity extends Activity {
                             : (musicFilter == MUSIC_RECENT ? "Recent Music" : "All Music");
                     addPlayAllStrip(title, getFilteredMusicItems());
                 }
+                TextView ambBanner = UiHelper.makePill(this, "🌙 Ambient & Sleep Studio (Dolby 3D + 7.1 Test)", false);
+                LinearLayout.LayoutParams amLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                amLp.topMargin = UiHelper.dp(this, 6);
+                ambBanner.setLayoutParams(amLp);
+                ambBanner.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { openAmbientAudioStudio(); }
+                });
+                subHeaderBox.addView(ambBanner);
             }
 
         } else if (activeTab == TAB_PLAYLISTS) {

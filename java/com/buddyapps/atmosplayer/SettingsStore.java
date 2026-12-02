@@ -61,6 +61,18 @@ public class SettingsStore {
     public static final String AUDIO_LANG_ENGLISH = "English (en)";
     public static final String[] AUDIO_LANGS = {AUDIO_LANG_AUTO, AUDIO_LANG_HINDI, AUDIO_LANG_ENGLISH};
 
+    public static final String[] STUDIO_COVERS = {
+            "studio_music_cover.png",
+            "covers/cover_liquid_glass.png",
+            "covers/cover_aurora_vinyl.png",
+            "covers/cover_cyber_wave.png",
+            "covers/cover_crimson_cinema.png",
+            "covers/cover_emerald_zen.png",
+            "covers/cover_cosmic_nebula.png",
+            "covers/cover_obsidian_gold.png",
+            "covers/cover_sunset_synth.png"
+    };
+
     private final SharedPreferences prefs;
     private final SharedPreferences posPrefs;
 
@@ -143,6 +155,12 @@ public class SettingsStore {
 
     public int getLastSeenVersionCode() { return prefs.getInt("last_seen_version_code", 0); }
     public void setLastSeenVersionCode(int code) { prefs.edit().putInt("last_seen_version_code", code).apply(); }
+
+    public int getStudioCoverIndex() { return prefs.getInt("studio_cover_idx", 0); }
+    public void setStudioCoverIndex(int idx) {
+        int safe = ((idx % STUDIO_COVERS.length) + STUDIO_COVERS.length) % STUDIO_COVERS.length;
+        prefs.edit().putInt("studio_cover_idx", safe).apply();
+    }
 
     public String getVideoEnhancePreset() { return prefs.getString("vid_enh_preset", ENH_STANDARD); }
     public void setVideoEnhancePreset(String p) {

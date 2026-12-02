@@ -57,7 +57,7 @@ public class SettingsActivity extends Activity {
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(UiHelper.BG_NAV);
+        UiHelper.applyGlassDock(topBar, this, false);
         topBar.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 36),
                 UiHelper.dp(this, 16), UiHelper.dp(this, 12));
 
@@ -365,10 +365,13 @@ public class SettingsActivity extends Activity {
         devRow.addView(footLogoIv);
 
         TextView devTv = new TextView(this);
-        devTv.setText("iPlay v" + UpdateChecker.getInstalledVersionName(this) + "  •  Developer: Santosh Thakur");
-        devTv.setTextSize(10.5f);
+        devTv.setTextSize(10.8f);
         devTv.setTypeface(null, Typeface.BOLD);
         devTv.setTextColor(UiHelper.TEXT_SECONDARY);
+        UiHelper.applyDarkRainbowDevText(
+                devTv,
+                "iPlay v" + UpdateChecker.getInstalledVersionName(this) + "  •  Developer: Santosh Thakur",
+                "Santosh Thakur");
         devRow.addView(devTv);
         footer.addView(devRow);
 
