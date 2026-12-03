@@ -1,0 +1,4 @@
+iPlay Pro v9.0:
+- Flagship Pro UI Redesign across every tab (Video, Folders, Music, Playlists, IPTV & All): sleek Pro badge header, elevated sculpted search capsule, glowing 3D dock halo, rounded-clip thumbnails & Audio Studio / Live TV Pro cards.
+- Premium All-13 Spotlight Themes: Every theme now renders multi-layer ambient spotlight radial backdrops, specular gradient depth cards, gradient active pills & floating docks — plus a new visual Color-Swatch Theme Studio picker in Settings.
+- Keeps 1,268-Channel Indian IPTV with channel logos, IPTV-only resolution switcher, Auto-Sync Music Share & Private PIN Vault.

@@ -1638,14 +1638,15 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         bottomBar.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable kmpBottomBg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.argb(215, 10, 14, 26), Color.argb(246, 5, 8, 15)});
+                new int[]{Color.argb(226, 12, 18, 34), Color.argb(248, 5, 8, 15)});
         kmpBottomBg.setCornerRadii(new float[]{
-                UiHelper.dp(this, 20), UiHelper.dp(this, 20),
-                UiHelper.dp(this, 20), UiHelper.dp(this, 20),
+                UiHelper.dp(this, 22), UiHelper.dp(this, 22),
+                UiHelper.dp(this, 22), UiHelper.dp(this, 22),
                 0, 0, 0, 0
         });
-        kmpBottomBg.setStroke(UiHelper.dp(this, 1), Color.argb(55, 56, 189, 248));
+        kmpBottomBg.setStroke(UiHelper.dp(this, 1), UiHelper.withAlpha(UiHelper.ACCENT, 88));
         bottomBar.setBackground(kmpBottomBg);
+        bottomBar.setElevation(UiHelper.dp(this, 12));
         bottomBar.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 12),
                 UiHelper.dp(this, 14), UiHelper.dp(this, 18));
         bottomBar.setLayoutParams(new FrameLayout.LayoutParams(
@@ -3028,10 +3029,16 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         String ch = eng.isAtmos71Enabled() ? " 7.1" : "";
         atmosBadgeTv.setText(on ? "Atmos" + ch + " · " + eng.getProfile() : "Atmos OFF");
         eng.applySpeakerBalance(activePlayer());
-        atmosBadgeTv.setTextColor(on ? Color.BLACK : Color.parseColor("#CBD5E1"));
-        atmosBadgeTv.setBackground(on
-                ? UiHelper.roundRectPx(this, UiHelper.ACCENT, 14)
-                : UiHelper.borderedRectPx(this, Color.parseColor("#1D2436"), UiHelper.BORDER_SUBTLE, 1, 14));
+        if (on) {
+            int endCol = UiHelper.blendColor(UiHelper.ACCENT, UiHelper.PURPLE, 0.45f);
+            atmosBadgeTv.setTextColor(UiHelper.contrastTextOn(UiHelper.blendColor(UiHelper.ACCENT, endCol, 0.5f)));
+            atmosBadgeTv.setBackground(UiHelper.makeGradientPill(
+                    this, UiHelper.ACCENT, endCol, UiHelper.withAlpha(Color.WHITE, 90), 14));
+        } else {
+            atmosBadgeTv.setTextColor(Color.parseColor("#CBD5E1"));
+            atmosBadgeTv.setBackground(UiHelper.borderedRectPx(
+                    this, Color.parseColor("#1D2436"), UiHelper.BORDER_SUBTLE, 1, 14));
+        }
 
         int step = settings.getSeekStepSec();
         rwBtn.setText("-" + step + "s");

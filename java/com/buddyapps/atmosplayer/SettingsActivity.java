@@ -66,16 +66,23 @@ public class SettingsActivity extends Activity {
 
         TextView backBtn = new TextView(this);
         backBtn.setText("←");
-        backBtn.setTextSize(22);
+        backBtn.setTextSize(18);
+        backBtn.setTypeface(null, Typeface.BOLD);
         backBtn.setTextColor(UiHelper.TEXT_PRIMARY);
-        backBtn.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 4),
-                UiHelper.dp(this, 12), UiHelper.dp(this, 4));
+        backBtn.setGravity(Gravity.CENTER);
+        backBtn.setBackground(UiHelper.borderedRectPx(
+                this, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 18));
+        backBtn.setElevation(UiHelper.dp(this, 2));
+        LinearLayout.LayoutParams bbLp = new LinearLayout.LayoutParams(
+                UiHelper.dp(this, 34), UiHelper.dp(this, 34));
+        bbLp.rightMargin = UiHelper.dp(this, 10);
+        backBtn.setLayoutParams(bbLp);
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finish(); }
         });
         topBar.addView(backBtn);
 
-        android.widget.ImageView setLogoIv = UiHelper.makeAppLogoView(this, 26);
+        android.widget.ImageView setLogoIv = UiHelper.makeAppLogoView(this, 28);
         LinearLayout.LayoutParams slLp = (LinearLayout.LayoutParams) setLogoIv.getLayoutParams();
         slLp.rightMargin = UiHelper.dp(this, 9);
         setLogoIv.setLayoutParams(slLp);
@@ -87,6 +94,20 @@ public class SettingsActivity extends Activity {
         titleTv.setTypeface(null, Typeface.BOLD);
         titleTv.setTextColor(UiHelper.TEXT_PRIMARY);
         topBar.addView(titleTv);
+
+        TextView proTag = new TextView(this);
+        proTag.setText("PRO");
+        proTag.setTextSize(9.5f);
+        proTag.setTypeface(null, Typeface.BOLD);
+        proTag.setTextColor(UiHelper.contrastTextOn(UiHelper.blendColor(UiHelper.ACCENT, UiHelper.PURPLE, 0.5f)));
+        proTag.setBackground(UiHelper.makeGradientPill(
+                this, UiHelper.ACCENT, UiHelper.PURPLE, UiHelper.withAlpha(android.graphics.Color.WHITE, 90), 8));
+        proTag.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 1), UiHelper.dp(this, 6), UiHelper.dp(this, 1));
+        LinearLayout.LayoutParams ptLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ptLp.leftMargin = UiHelper.dp(this, 7);
+        proTag.setLayoutParams(ptLp);
+        topBar.addView(proTag);
 
         rootLayout.addView(topBar);
         rootLayout.addView(UiHelper.makeDivider(this));
@@ -123,13 +144,12 @@ public class SettingsActivity extends Activity {
                 });
 
         // 1. Appearance & Theme
-        addSectionHeader("Appearance & Theme");
-        addChoiceRow("App Theme", settings.getTheme(), SettingsStore.THEMES, new ChoiceCb() {
-            @Override public void onPicked(int idx, String val) {
-                settings.setTheme(val);
-                buildUi();
-            }
-        });
+        addSectionHeader("Appearance & Theme Studio");
+        addActionRow("🎨 App Theme Studio",
+                "Current: " + settings.getTheme() + " • Tap for live color swatches (13 themes)",
+                new Runnable() {
+                    @Override public void run() { showThemeStudioDialog(); }
+                });
         addSwitchRow("Show Clock & Battery in Player",
                 "Display time and battery inside fullscreen player",
                 settings.isShowClockBattery(), new SwitchCb() {
@@ -792,18 +812,126 @@ public class SettingsActivity extends Activity {
         }
     }
 
+    private void showThemeStudioDialog() {
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackground(UiHelper.borderedRectPx(
+                this, UiHelper.BG_MODAL, UiHelper.blendColor(UiHelper.BORDER_SUBTLE, UiHelper.ACCENT, 0.35f), 1, 18));
+        int p = UiHelper.dp(this, 16);
+        root.setPadding(p, p, p, p);
+
+        TextView title = new TextView(this);
+        title.setText("🎨 Pro Theme Studio");
+        title.setTextSize(17);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setTextColor(UiHelper.TEXT_PRIMARY);
+        root.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("Choose a signature backdrop & accent palette");
+        sub.setTextSize(12);
+        sub.setTextColor(UiHelper.TEXT_SECONDARY);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.topMargin = UiHelper.dp(this, 2);
+        sLp.bottomMargin = UiHelper.dp(this, 10);
+        sub.setLayoutParams(sLp);
+        root.addView(sub);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 360)));
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list);
+
+        String activeTheme = settings.getTheme();
+        for (final String themeName : SettingsStore.THEMES) {
+            boolean isSel = themeName.equals(activeTheme);
+            int[] sw = UiHelper.getThemeSwatch(themeName);
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setBackground(UiHelper.borderedRectPx(
+                    this,
+                    isSel ? UiHelper.blendColor(UiHelper.BG_ELEVATED, sw[2], 0.18f) : UiHelper.BG_ELEVATED,
+                    isSel ? sw[2] : UiHelper.BORDER_SUBTLE, 1, 13));
+            card.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 10),
+                    UiHelper.dp(this, 12), UiHelper.dp(this, 10));
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cLp.bottomMargin = UiHelper.dp(this, 6);
+            card.setLayoutParams(cLp);
+
+            View swatch = new View(this);
+            swatch.setBackground(UiHelper.makeGradientPill(
+                    this, sw[2], sw[3], android.graphics.Color.argb(120, 255, 255, 255), 16));
+            swatch.setLayoutParams(new LinearLayout.LayoutParams(
+                    UiHelper.dp(this, 30), UiHelper.dp(this, 30)));
+            card.addView(swatch);
+
+            TextView nameTv = new TextView(this);
+            nameTv.setText(themeName);
+            nameTv.setTextSize(14);
+            nameTv.setTypeface(null, isSel ? Typeface.BOLD : Typeface.NORMAL);
+            nameTv.setTextColor(UiHelper.TEXT_PRIMARY);
+            LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            nLp.leftMargin = UiHelper.dp(this, 12);
+            nameTv.setLayoutParams(nLp);
+            card.addView(nameTv);
+
+            if (isSel) {
+                TextView badge = UiHelper.makeBadge(this, "✓ ACTIVE",
+                        UiHelper.withAlpha(sw[2], 45), sw[2]);
+                card.addView(badge);
+            }
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    settings.setTheme(themeName);
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                    buildUi();
+                }
+            });
+            list.addView(card);
+        }
+        root.addView(scroll);
+
+        AlertDialog dlg = new AlertDialog.Builder(this).setView(root).create();
+        dlgRef[0] = dlg;
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        }
+    }
+
     private void addSectionHeader(String title) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = UiHelper.dp(this, 16);
+        lp.bottomMargin = UiHelper.dp(this, 7);
+        row.setLayoutParams(lp);
+
+        View bar = new View(this);
+        bar.setBackground(UiHelper.makeGradientPill(
+                this, UiHelper.ACCENT, UiHelper.PURPLE, android.graphics.Color.TRANSPARENT, 4));
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                UiHelper.dp(this, 4), UiHelper.dp(this, 14));
+        bLp.rightMargin = UiHelper.dp(this, 8);
+        bar.setLayoutParams(bLp);
+        row.addView(bar);
+
         TextView tv = new TextView(this);
         tv.setText(title.toUpperCase());
         tv.setTextSize(11);
         tv.setTypeface(null, Typeface.BOLD);
         tv.setTextColor(UiHelper.ACCENT);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = UiHelper.dp(this, 16);
-        lp.bottomMargin = UiHelper.dp(this, 6);
-        tv.setLayoutParams(lp);
-        contentList.addView(tv);
+        row.addView(tv);
+        contentList.addView(row);
     }
 
     private LinearLayout makeRowCard() {
@@ -811,12 +939,13 @@ public class SettingsActivity extends Activity {
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setBackground(UiHelper.borderedRectPx(
-                this, UiHelper.BG_CARD, UiHelper.BORDER_SUBTLE, 1, 12));
+                this, UiHelper.BG_CARD, UiHelper.BORDER_SUBTLE, 1, 14));
+        card.setElevation(UiHelper.dp(this, 2));
         int pad = UiHelper.dp(this, 14);
         card.setPadding(pad, pad, pad, pad);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = UiHelper.dp(this, 6);
+        lp.bottomMargin = UiHelper.dp(this, 7);
         card.setLayoutParams(lp);
         return card;
     }
