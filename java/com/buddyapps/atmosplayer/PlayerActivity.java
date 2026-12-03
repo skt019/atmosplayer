@@ -1242,6 +1242,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                     MusicPlaybackService.getInstance().seekTo(posMs);
                 } else if (isPrepared && mediaPlayer != null) {
                     mediaPlayer.seekTo(posMs);
+                    notifyPartySyncFromPlayer(mediaPlayer.isPlaying(), posMs);
                 }
                 updateProgress();
             }
@@ -1963,6 +1964,12 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     }
 
     private void openMusicShareFromPlayer() {
+        List<VideoItem> list = buildShareTrackList();
+        PartySyncManager.setHostPlaybackDelegate(playerShareDelegate);
+        PartyShareDialogHelper.showDialog(this, list, currentIndex);
+    }
+
+    private List<VideoItem> buildShareTrackList() {
         List<VideoItem> list = new ArrayList<>();
         for (int i = 0; i < queueUris.size(); i++) {
             boolean isAud = i < queueIsAudio.size() ? queueIsAudio.get(i) : true;
@@ -1975,8 +1982,35 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             item.albumId = i < queueAlbumIds.size() ? queueAlbumIds.get(i) : 0L;
             list.add(item);
         }
-        PartyShareDialogHelper.showDialog(this, list);
+        return list;
     }
+
+    private void notifyPartySyncFromPlayer(boolean playing, long posMs) {
+        if (!isCurrentAudio()) return;
+        PartySyncManager.setHostPlaybackDelegate(playerShareDelegate);
+        List<VideoItem> tracks = buildShareTrackList();
+        if (!tracks.isEmpty()) {
+            int mappedIdx = Math.max(0, Math.min(tracks.size() - 1, currentIndex));
+            PartySyncManager.onLivePlayerEvent(tracks, mappedIdx, playing, posMs);
+        }
+    }
+
+    private final PartySyncManager.HostPlaybackDelegate playerShareDelegate =
+            new PartySyncManager.HostPlaybackDelegate() {
+                @Override public void onTogglePlayPause() { runOnUiThread(new Runnable() { @Override public void run() { togglePlayPause(); } }); }
+                @Override public void onNext() { runOnUiThread(new Runnable() { @Override public void run() { playNext(true); } }); }
+                @Override public void onPrev() { runOnUiThread(new Runnable() { @Override public void run() { playPrev(); } }); }
+                @Override public void onSeekTo(final long posMs) {
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (isPrepared && mediaPlayer != null) {
+                                mediaPlayer.seekTo((int) posMs);
+                                notifyPartySyncFromPlayer(mediaPlayer.isPlaying(), posMs);
+                            }
+                        }
+                    });
+                }
+            };
 
     private void showStudioCoverGalleryDialog() {
         final String[] labels = {
@@ -3730,6 +3764,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             }
         }
         syncMusicVirtualView();
+        notifyPartySyncFromPlayer(playing, activePlayer() != null ? activePlayer().getCurrentPosition() : 0L);
         if (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode()) {
             try { setPictureInPictureParams(buildPipParams(playing)); } catch (Throwable ignored) {}
         }
@@ -4803,6 +4838,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         previewExecutor.shutdownNow();
         releasePreviewRetriever();
         MusicPlaybackService.setListener(null);
+        PartySyncManager.setHostPlaybackDelegate(null);
         releasePlayer();
         boolean keepService = isCurrentAudio()
                 && settings.isBackgroundAudio()

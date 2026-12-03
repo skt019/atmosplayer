@@ -49,8 +49,13 @@ public final class PartyShareDialogHelper {
     }
 
     public static void showDialog(final Activity act, final List<VideoItem> allMusicInput) {
+        showDialog(act, allMusicInput, 0);
+    }
+
+    public static void showDialog(final Activity act, final List<VideoItem> allMusicInput, final int activeIdxHint) {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
-        final List<VideoItem> allMusic = allMusicInput != null ? allMusicInput : new ArrayList<VideoItem>();
+        final List<VideoItem> allMusic = new ArrayList<>();
+        if (allMusicInput != null) allMusic.addAll(allMusicInput);
         final PartySyncManager mgr = getSharedManager(act);
 
         ScrollView scroll = new ScrollView(act);
@@ -128,10 +133,24 @@ public final class PartyShareDialogHelper {
         chkRow.addView(chkBt, cwLp);
         hostBox.addView(chkRow);
 
-        final Button startCurrentBtn = makeBtn(act, "📡 Share Playing Song Now (Auto-Sync)", "#2563EB");
-        final Button pickSongBtn = makeBtn(act, "🎵 Pick Another Song to Host", "#334155");
+        final Button startCurrentBtn = makeBtn(act, "📡 Start Wi-Fi Share (Auto-Sync Any Music)", "#2563EB");
+        final Button pickSongBtn = makeBtn(act, "🎵 Pick Any Song to Play & Share", "#334155");
         hostBox.addView(startCurrentBtn);
         hostBox.addView(pickSongBtn);
+
+        // If opened from Settings with empty song list, load device music asynchronously so Pick Any Song works everywhere!
+        if (allMusic.isEmpty()) {
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        MediaRepository.LibraryData lib = MediaRepository.loadLibrary(act, false);
+                        if (lib != null && lib.allMusic != null && !lib.allMusic.isEmpty()) {
+                            allMusic.addAll(lib.allMusic);
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }).start();
+        }
 
         // Host live playback controls
         final LinearLayout hostCtrlRow = new LinearLayout(act);
@@ -169,14 +188,19 @@ public final class PartyShareDialogHelper {
         root.addView(wifiPanel);
 
         TextView wifiTip = new TextView(act);
-        wifiTip.setText("• Same Wi-Fi ya phone ka Hotspot ON karke connect karo — unlimited iPlay phones ek saath bajenge!\n• Hotspot Guest apne aap Host IP probe karke connect karega.");
+        wifiTip.setText("1) Host phone par Hotspot ya Wi-Fi ON karein aur upar 'Start Wi-Fi Share' dabayein.\n2) Friend phone par iPlay kholein — bina internet ke auto-discover hokar same gana sath bajega!");
         wifiTip.setTextColor(Color.parseColor("#94A3B8"));
         wifiTip.setTextSize(11);
         wifiTip.setPadding(0, 0, 0, dp(act, 8));
         wifiPanel.addView(wifiTip);
 
-        Button scanBtn = makeBtn(act, "🔍 Scan Wi-Fi / Hotspot Hosts", "#1D4ED8");
-        wifiPanel.addView(scanBtn);
+        LinearLayout wifiBtnRow = new LinearLayout(act);
+        wifiBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button scanBtn = makeBtn(act, "🔍 Scan Wi-Fi Hosts", "#1D4ED8");
+        Button wifiSettingsBtn = makeBtn(act, "📶 Wi-Fi / Hotspot", "#0F766E");
+        wifiBtnRow.addView(scanBtn, ctrlLp);
+        wifiBtnRow.addView(wifiSettingsBtn, ctrlLp);
+        wifiPanel.addView(wifiBtnRow);
 
         final LinearLayout discoveredContainer = new LinearLayout(act);
         discoveredContainer.setOrientation(LinearLayout.VERTICAL);
@@ -307,15 +331,22 @@ public final class PartyShareDialogHelper {
             @Override
             public void run() {
                 MusicPlaybackService svc = MusicPlaybackService.getInstance();
-                boolean hasActiveSong = svc != null && svc.hasQueue();
-                if (hasActiveSong) {
-                    nowPlayingTv.setText("▶ Music Player Active: " + svc.getCurrentTitle()
+                boolean hasServiceSong = svc != null && svc.hasQueue();
+                boolean hasPlayerSong = allMusicInput != null && !allMusicInput.isEmpty() && activeIdxHint >= 0;
+                if (hasServiceSong) {
+                    nowPlayingTv.setText("▶ Now Playing: " + svc.getCurrentTitle()
                             + (svc.isPlaying() ? " (Playing)" : " (Paused)"));
-                    startCurrentBtn.setVisibility(View.VISIBLE);
+                    startCurrentBtn.setText("📡 Share Now: " + svc.getCurrentTitle());
+                } else if (hasPlayerSong) {
+                    int idx = Math.max(0, Math.min(allMusicInput.size() - 1, activeIdxHint));
+                    String t = allMusicInput.get(idx).title != null ? allMusicInput.get(idx).title : "Playing Track";
+                    nowPlayingTv.setText("▶ Active in Player: " + t);
+                    startCurrentBtn.setText("📡 Share Now: " + t);
                 } else {
-                    nowPlayingTv.setText("🎵 Koi gana play karein ya niche se song chunein");
-                    startCurrentBtn.setVisibility(View.GONE);
+                    nowPlayingTv.setText("🎵 Tap button below -> fir koi bhi gana bajao, sab phones par share hoga!");
+                    startCurrentBtn.setText("📡 Start Wi-Fi Share (Auto-Sync Any Song)");
                 }
+                startCurrentBtn.setVisibility(View.VISIBLE);
 
                 statusTv.setText("Status: " + mgr.getStatusText()
                         + (mgr.isHost() ? "\nMy Wi-Fi IP: " + mgr.getLocalIpAddress()
@@ -386,7 +417,7 @@ public final class PartyShareDialogHelper {
                     requestBluetoothPermissions(act);
                     Toast.makeText(act, "Bluetooth permission allow karke dobara tap karein", Toast.LENGTH_SHORT).show();
                 }
-                mgr.startHostMirroringService(useWifi, useBt);
+                mgr.startHostReadyOrCurrent(useWifi, useBt, allMusicInput, activeIdxHint);
                 refreshState.run();
             }
         });
@@ -414,7 +445,17 @@ public final class PartyShareDialogHelper {
         scanBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 mgr.startDiscovery();
-                logTv.setText("🔍 Scanning Wi-Fi & Hotspot Gateway...");
+                logTv.setText("🔍 Scanning Wi-Fi & Hotspot LAN subnet...");
+            }
+        });
+
+        wifiSettingsBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    act.startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS));
+                } catch (Throwable t) {
+                    try { act.startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); } catch (Throwable ignored) {}
+                }
             }
         });
 

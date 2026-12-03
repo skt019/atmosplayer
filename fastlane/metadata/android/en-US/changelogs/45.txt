@@ -1,0 +1,6 @@
+iPlay Pro v9.2:
+- Offline Wi-Fi / Hotspot Music Share Overhaul:
+  * Fixed NetworkOnMainThread UDP beacon bug & SO_REUSEADDR socket bind order.
+  * Added real Android 10-15 IP/Hotspot gateway detection (ConnectivityManager + NetworkInterface) and 24-thread LAN /24 HTTP /sync auto-discovery so phones find each other even if UDP broadcast is blocked.
+  * Auto-shares currently playing or next-played music seamlessly from BOTH MusicPlaybackService & PlayerActivity, detects song changes cleanly via trackKey, and caches Wi-Fi tracks locally on Guest phones for stutter-free multi-phone sync.
+- Keeps <1s Instant-Start IPTV (1,278 channels incl. Sony HD, Sony Max, Star Plus, Zee) & 13 Spotlight Pro Themes.

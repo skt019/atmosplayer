@@ -222,9 +222,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Instant-Start IPTV Playback Fix: Live HLS (.m3u8) IPTV streams now open on Android's native HW player in <1s instead of waiting for 2.5s+ VLC pre-buffering, plus tuned 900ms LibVLC live cache & 4.2s auto-fallback.",
-                "• Verified Premium Hindi & Movie Channels Added (1,278 Total): Featured Sony Entertainment HD, Sony Max, Sony KAL Hindi, Star Plus HD, Star Bharat, &TV HD, Zee Action, Zee Dil Se, Zee South Flix, Anmol Cinema 1/2, Goldmines Action & Star Sports Khel.",
-                "• Search any channel right in the IPTV tab (Sony, Star Plus, Sony Max, Movie…) with Official Channel Logos & Flagship Pro v9 UI."
+                "• Offline Wi-Fi / Hotspot Music Share Overhaul: Fixed NetworkOnMainThread UDP beacon bug, SO_REUSEADDR bind order, real Android 10-15 IP/Hotspot gateway detection & added 24-thread LAN /24 HTTP auto-discovery.",
+                "• Glitch-Free Auto-Share & Local-Cached Sync: Works automatically from both Music Player & PlayerActivity (even with Background Play off), detects same-index song changes via trackKey, and caches Wi-Fi tracks locally for crisp multi-phone sync.",
+                "• Instant-Start IPTV HLS + 1,278 Live Channels: Includes Sony HD, Sony Max, Sony KAL, Star Plus, Zee & Hindi Movies + 13 Spotlight Pro Themes."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
