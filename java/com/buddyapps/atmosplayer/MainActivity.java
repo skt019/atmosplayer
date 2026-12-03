@@ -222,8 +222,8 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Prism-TV Powered Hindi & Bhojpuri IPTV + Official Channel Logos: Syncs directly with Prism-TV's iptv-org API engine for Hindi, Bhojpuri & Sports live TV channels and renders crisp official channel logos right in front of every channel!",
-                "• Clean Video Player vs IPTV Quality Switcher: YouTube-style 1080p/720p/480p/360p resolution switcher now appears exclusively on Live IPTV streams — removed from local phone video playback for a cleaner cinema UI.",
+                "• New Complete Indian IPTV Playlist (1,268 Channels): Replaced old playlist cleanly with all 1,268 uploaded channels spanning News, Entertainment, Movies, Music, Sports, Kids, Religious, Business, Documentary, Legislative & Classic with official channel logos.",
+                "• Clean Video Player vs IPTV Quality Switcher: YouTube-style 1080p/720p/480p/360p resolution switcher appears strictly on Live IPTV streams (hidden on local phone videos).",
                 "• Live Auto-Sync Music Share: Mirrors Music Player automatically across connected phones over Wi-Fi/Hotspot & Bluetooth RFCOMM."
         };
         for (String line : notes) {

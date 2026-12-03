@@ -1,0 +1,3 @@
+iPlay v8.8:
+- Replaced old IPTV playlist with complete uploaded 1,268-channel Indian IPTV lineup across all categories with official HD channel logos & custom header support.
+- Keeps IPTV-only resolution switcher, Auto-Sync Music Share (Wi-Fi/Hotspot + Bluetooth RFCOMM), Back Navigation History & Private PIN Vault.

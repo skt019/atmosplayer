@@ -343,7 +343,7 @@ public class SettingsActivity extends Activity {
                     @Override public void run() { showEditIptvUrlDialog(); }
                 });
         addActionRow("Update Indian IPTV Channels",
-                "Fetch latest Hindi & Bhojpuri channels & logos (Prism-TV iptv-org API + M3U)",
+                "Reload uploaded 1,268-channel playlist & configured custom M3U URLs",
                 new Runnable() {
                     @Override public void run() { runIptvSyncInSettings(); }
                 });
@@ -352,8 +352,8 @@ public class SettingsActivity extends Activity {
                 new Runnable() {
                     @Override public void run() { confirmDeleteIptvSettings(); }
                 });
-        addActionRow("Restore Default Hindi & Bhojpuri IPTV",
-                "Prism-TV iptv-org API + Hindi & Bhojpuri feeds",
+        addActionRow("Restore Uploaded IPTV Playlist (1,268 Channels)",
+                "Your complete uploaded Indian IPTV playlist with channel logos",
                 new Runnable() {
                     @Override public void run() {
                         iptvStore.restoreDefaultIndiaSource();
