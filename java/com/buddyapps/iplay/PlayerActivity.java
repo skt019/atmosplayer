@@ -150,6 +150,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private TextView quickQualityChipTv;
     private int selectedQualityHeight = 0;
     private final List<UniversalPlayer.StreamVariant> currentStreamVariants = new ArrayList<>();
+    private boolean variantsFetchInFlight = false;
+    private Runnable pendingVariantAction = null;
     private TextView musicCodecPillTv;
     private HorizontalScrollView videoQuickBar;
     private boolean showRemainingTime = false;
@@ -3402,6 +3404,15 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                 if (httpLive) {
                     requestAudioFocus();
                     p.start();
+                    // Warm the quality menu after playback is already running, so the tiny
+                    // master-playlist fetch never competes with the first live frames.
+                    handler.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            if (mediaPlayer == p && UniversalPlayer.isHttpStream(p.getMasterUriStr())) {
+                                loadVariantsThen(null);
+                            }
+                        }
+                    }, 6000L);
                 }
                 if (!audio) {
                     videoWidth = Math.max(1, p.getVideoWidth());
@@ -3530,6 +3541,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         });
         selectedQualityHeight = 0;
         currentStreamVariants.clear();
+        variantsFetchInFlight = false;
+        pendingVariantAction = null;
         updateModeVisibility();
         updateQualityChipLabel();
         mediaPlayer.openAndPrepareAsync(uriStr);
@@ -3549,17 +3562,41 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         }
     }
 
+    /** Fetches HLS variants in the background, then runs the given action on the UI thread. */
+    private void loadVariantsThen(final Runnable action) {
+        if (mediaPlayer == null) return;
+        if (currentStreamVariants.size() > 1) {
+            if (action != null) action.run();
+            return;
+        }
+        if (action != null) pendingVariantAction = action;
+        if (variantsFetchInFlight) return;
+        variantsFetchInFlight = true;
+        final UniversalPlayer mp = mediaPlayer;
+        mp.fetchHlsVariantsAsync(new UniversalPlayer.VariantCallback() {
+            @Override public void onVariantsLoaded(List<UniversalPlayer.StreamVariant> variants) {
+                variantsFetchInFlight = false;
+                if (mediaPlayer != mp) return;
+                currentStreamVariants.clear();
+                if (variants != null) currentStreamVariants.addAll(variants);
+                updateQualityChipLabel();
+                Runnable next = pendingVariantAction;
+                pendingVariantAction = null;
+                if (next != null) next.run();
+            }
+        });
+    }
+
     private void showVideoQualityDialog() {
-        // Fetch HLS variants lazily (only when the user asks for quality) so opening a
-        // channel never wastes a second playlist round-trip that delays first playback.
+        // HLS variants are loaded lazily and only once: opening a channel never waits for
+        // this extra playlist round-trip, but the quality menu still shows real renditions.
         if (currentStreamVariants.isEmpty() && mediaPlayer != null
                 && UniversalPlayer.isHttpStream(mediaPlayer.getMasterUriStr())) {
-            mediaPlayer.fetchHlsVariantsAsync(new UniversalPlayer.VariantCallback() {
-                @Override public void onVariantsLoaded(List<UniversalPlayer.StreamVariant> variants) {
-                    currentStreamVariants.clear();
-                    if (variants != null) currentStreamVariants.addAll(variants);
-                }
+            Toast.makeText(this, "Loading quality options…", Toast.LENGTH_SHORT).show();
+            loadVariantsThen(new Runnable() {
+                @Override public void run() { showVideoQualityDialog(); }
             });
+            return;
         }
         final List<UniversalPlayer.StreamVariant> options = new ArrayList<>();
         if (currentStreamVariants.size() > 1) {
