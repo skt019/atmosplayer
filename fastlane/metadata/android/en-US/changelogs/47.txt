@@ -1,0 +1,6 @@
+iPlay Pro v9.4:
+- Dedicated Full-Screen Music Share Studio (MusicShareActivity):
+  * Fixes the missing/blocked Code Entry UI bug: "Join Friend's Music" with a prominent 6-Digit Room Code EditText + JOIN button sits right at the top with full native Activity keyboard support.
+  * Real-Time Online Sync Overhaul: Replaced rate-limited ntfy polling & HTML tmpfiles URLs with persistent MQTT v3.1.1 RETAIN sync (broker.emqx.io / hivemq / mosquitto) and verified Catbox.moe / Temp.sh direct audio transfer.
+  * Offline Wi-Fi / Hotspot + Built-in Browser Sync Player remains one tap below.
+- Keeps Vibrant Colourful 3D Icons, <1s Instant-Start IPTV (1,278 channels) & 13 Spotlight Pro Themes.

@@ -222,9 +222,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Friendly Music Share (Offline Wi-Fi + Browser Link + 🌐 Online Room): Removed Bluetooth share clutter, fixed cellular v4-ccmni1 IP bug, added built-in Chrome/Safari Web Sync Player (GET /), AND Online 6-Digit Room Code sharing that works anywhere over 4G/5G Mobile Data or Wi-Fi!",
-                "• Colourful Gradient Icons Everywhere: All 6 bottom dock icons (Recent, Folders, Music, Playlists, IPTV, All), player action icons, top bar pills, folder icons & every Settings row now pop with bright 3D gradient colors.",
-                "• Fast-Start IPTV HLS + 1,278 Live Channels (Sony HD, Sony Max, Sony KAL, Star Plus, Zee) & 13 Spotlight Pro Themes."
+                "• Brand-New Full-Screen Music Share Studio: Dedicated screen (zero popup keyboard bugs!) with giant 6-Digit Room Code entry RIGHT AT THE TOP so you can type & join immediately.",
+                "• Zero-Limit Real-Time Sync Engine: Upgraded Online Party Room to persistent MQTT v3.1.1 (broker.emqx.io / hivemq) + verified Catbox/Temp.sh direct audio relay (no ntfy 429 rate limits or broken HTML links!), alongside Offline Wi-Fi + Browser Link.",
+                "• Keeps Vibrant Colourful 3D Icons, 1,278 Instant-Start IPTV Channels & 13 Spotlight Pro Themes."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);

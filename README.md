@@ -12,7 +12,7 @@
 **iPlay** is a fast, lightweight, privacy-first (**No Tracking • No Ads**) Android HD video & music player featuring a **PIN-Locked 🔒 Private Video Vault**, YouTube-style **Pop-up Floating Mini Video (PiP)**, live **Seekbar Frame Preview**, an integrated **Dolby Atmos 7.1** virtual surround audio engine with a live **7.1 Room Surround Visualizer**, **Music Player 3D Virtual Soundstage**, **Background Music Playback** with notification & lock-screen controls, **Video Enhance HD Studio**, **Direct GitHub Auto-Update**, 12 themes, and **Zero Background Battery Saver**.
 
 - **App Name:** `iPlay` (`com.buddyapps.atmosplayer`)
-- **Current Version:** `v9.3` (`versionCode 46` • Friendly Wi-Fi + Browser Link & 🌐 Online 6-Digit Room Music Share, No Bluetooth Clutter & Vibrant Colourful Icons)
+- **Current Version:** `v9.4` (`versionCode 47` • Dedicated Full-Screen Music Share Studio with Top 6-Digit Code Entry, Zero-Rate-Limit MQTT + Catbox Relay & Offline Wi-Fi Browser Sync)
 - **Privacy Guarantee:** **No Track • No Ads • Offline-First • Open Source (MIT)**
 - **Min SDK:** Android 8.0 (API 26) | **Target SDK:** API 36 (ARM64 Universal Codec Engine)
 - **Developer:** Santosh Thakur (`skt019@gmail.com`)
@@ -23,7 +23,7 @@
 
 - **Official Website:** [https://skt019.github.io/iPlay/](https://skt019.github.io/iPlay/)
 - **Latest Release:** [Releases Page](https://github.com/skt019/iPlay/releases/latest)
-- **Direct APK Download:** [iPlay-v9.3.apk](https://github.com/skt019/iPlay/releases/latest/download/iPlay-v9.3.apk)
+- **Direct APK Download:** [iPlay-v9.4.apk](https://github.com/skt019/iPlay/releases/latest/download/iPlay-v9.4.apk)
 - **Obtainium Config:** [`obtainium.json`](obtainium.json) · **Source URL for Obtainium:** `https://github.com/skt019/iPlay`
 - **License:** [MIT License](LICENSE)
 

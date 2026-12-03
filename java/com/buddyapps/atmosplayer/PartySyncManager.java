@@ -21,6 +21,8 @@ import android.provider.OpenableColumns;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -70,7 +72,8 @@ public class PartySyncManager {
 
     public static final int HTTP_PORT = 18765;
     public static final int UDP_PORT = 18766;
-    private static final String NTFY_BASE = "https://ntfy.sh/iplay_party_room_";
+    private static final String[] MQTT_BROKERS = {"broker.emqx.io", "broker.hivemq.com", "test.mosquitto.org"};
+    private static final String MQTT_TOPIC_PREFIX = "iplay/party/";
 
     public interface Listener {
         void onStateChanged();
@@ -158,12 +161,15 @@ public class PartySyncManager {
     private final ConcurrentHashMap<String, Long> wifiGuestsLastSeen = new ConcurrentHashMap<>();
     private final Object wifiDownloadLock = new Object();
 
-    // Online Room state (Host + Guest)
+    // Online Room state (Host + Guest over persistent MQTT v3.1.1 + catbox.moe/temp.sh audio relay)
     private final ConcurrentHashMap<String, String> onlineUploadedUrls = new ConcurrentHashMap<>();
     private final Set<String> onlineUploadingKeys = ConcurrentHashMap.newKeySet();
     private Thread onlineHostPulseThread;
     private Thread onlineGuestPollThread;
-    private volatile long onlineClockDeltaMs = 0L; // serverEpoch - localEpoch
+    private Socket mqttHostSock;
+    private Socket mqttGuestSock;
+    private final Object mqttWriteLock = new Object();
+    private volatile long onlineClockDeltaMs = 0L; // UTC serverEpoch - localEpoch
     private volatile String onlineLastDeliveredMsg = "";
 
     // Discovery (Wi-Fi / Hotspot)
@@ -894,18 +900,45 @@ public class PartySyncManager {
     }
 
     // =========================================================================
-    //  ONLINE PARTY ROOM (Works Over 4G/5G Mobile Data OR Any Wi-Fi Worldwide!)
+    //  ONLINE PARTY ROOM (Zero Rate-Limit Persistent MQTT v3.1.1 + Catbox/Temp.sh)
     // =========================================================================
+
+    private void calibrateOnlineUtcClock() {
+        HttpURLConnection conn = null;
+        try {
+            long t0 = System.currentTimeMillis();
+            conn = (HttpURLConnection) new URL("https://www.google.com/generate_204").openConnection();
+            conn.setRequestMethod("HEAD");
+            conn.setConnectTimeout(2500);
+            conn.setReadTimeout(2500);
+            conn.getResponseCode();
+            long t1 = System.currentTimeMillis();
+            long dateMs = conn.getDate();
+            if (dateMs > 0) {
+                onlineClockDeltaMs = dateMs - (t0 + Math.max(0L, t1 - t0) / 2L);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (conn != null) try { conn.disconnect(); } catch (Throwable ignored) {}
+        }
+    }
 
     private void startOnlineHostLoop() {
         onlineHostPulseThread = new Thread(new Runnable() {
             @Override
             public void run() {
+                calibrateOnlineUtcClock();
+                long lastPingMs = System.currentTimeMillis();
                 while (isHost && isOnlineMode) {
                     pushOnlineStateSync();
+                    long now = System.currentTimeMillis();
+                    if (mqttHostSock != null && (now - lastPingMs) > 20000L) {
+                        sendMqttPing(mqttHostSock);
+                        lastPingMs = now;
+                    }
                     updateHostStatusSummary();
                     notifyState();
-                    try { Thread.sleep(2800); } catch (InterruptedException e) { break; }
+                    try { Thread.sleep(2000); } catch (InterruptedException e) { break; }
                 }
             }
         }, "iPlay-OnlineHost");
@@ -936,9 +969,9 @@ public class PartySyncManager {
                     if (uploaded != null && !uploaded.isEmpty()) {
                         onlineUploadedUrls.put(cur.uriString, uploaded);
                         audioUrl = uploaded;
-                        log("✅ Song Live in Online Room " + onlineRoomCode + "! Friends can join now.");
+                        log("✅ Room " + onlineRoomCode + " Ready! Friend ab Code daalkar join kar sakta hai.");
                     } else {
-                        log("⚠️ Online upload busy — retrying...");
+                        log("⚠️ Upload failed — check Internet or try Wi-Fi mode.");
                     }
                 }
             }
@@ -960,35 +993,42 @@ public class PartySyncManager {
                 + "\"posMs\":" + getCurrentHostPosMs() + ","
                 + "\"epochMs\":" + srvEpoch
                 + "}";
-        if (payload.equals(onlineLastDeliveredMsg) && audioUrl != null && !audioUrl.isEmpty()) return;
-        try {
-            long[] srvClock = new long[1];
-            String resp = httpPostText(NTFY_BASE + onlineRoomCode, payload, 5000, srvClock);
-            if (resp != null && !resp.isEmpty()) {
-                onlineLastDeliveredMsg = payload;
-                if (srvClock[0] > 0) {
-                    onlineClockDeltaMs = srvClock[0] - System.currentTimeMillis();
+
+        // Avoid redundant publish when paused unless upload just finished
+        String dedupSig = hostTrackKey + "|" + isHostPlayingNow() + "|" + (audioUrl != null ? audioUrl : "") + "|" + (getCurrentHostPosMs() / 4000L);
+        if (dedupSig.equals(onlineLastDeliveredMsg)) return;
+
+        synchronized (mqttWriteLock) {
+            try {
+                if (mqttHostSock == null || mqttHostSock.isClosed()) {
+                    mqttHostSock = mqttConnect("iplay_h_" + onlineRoomCode + "_" + (System.currentTimeMillis() % 10000));
                 }
+                if (mqttHostSock != null) {
+                    mqttPublishRetained(mqttHostSock, MQTT_TOPIC_PREFIX + onlineRoomCode, payload);
+                    onlineLastDeliveredMsg = dedupSig;
+                }
+            } catch (Throwable e) {
+                try { if (mqttHostSock != null) mqttHostSock.close(); } catch (Throwable ignored) {}
+                mqttHostSock = null;
             }
-        } catch (Throwable ignored) {}
+        }
     }
 
     private String uploadTrackOnline(VideoItem item) {
-        String u = uploadToTmpFiles(item);
+        String u = uploadToCatbox(item);
         if (u != null && !u.isEmpty()) return u;
-        return uploadToCatbox(item);
-    }
-
-    private String uploadToTmpFiles(VideoItem item) {
-        return multipartUpload("https://tmpfiles.org/api/v1/upload", "file", item, null, true);
+        return uploadToTempSh(item);
     }
 
     private String uploadToCatbox(VideoItem item) {
-        return multipartUpload("https://catbox.moe/user/api.php", "fileToUpload", item, "fileupload", false);
+        return multipartUpload("https://catbox.moe/user/api.php", "fileToUpload", item, "fileupload");
     }
 
-    private String multipartUpload(String endpoint, String fieldName, VideoItem item,
-                                   String reqTypeVal, boolean parseTmpFilesJson) {
+    private String uploadToTempSh(VideoItem item) {
+        return multipartUpload("https://temp.sh/upload", "file", item, null);
+    }
+
+    private String multipartUpload(String endpoint, String fieldName, VideoItem item, String reqTypeVal) {
         HttpURLConnection conn = null;
         InputStream in = null;
         ParcelFileDescriptor pfd = null;
@@ -1012,12 +1052,12 @@ public class PartySyncManager {
 
             conn = (HttpURLConnection) new URL(endpoint).openConnection();
             conn.setDoOutput(true);
-            conn.setConnectTimeout(7000);
-            conn.setReadTimeout(45000);
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(60000);
             conn.setRequestMethod("POST");
             conn.setChunkedStreamingMode(16384);
             conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
-            conn.setRequestProperty("User-Agent", "iPlay/9.3");
+            conn.setRequestProperty("User-Agent", "curl/8.5.0");
 
             try (DataOutputStream dos = new DataOutputStream(conn.getOutputStream())) {
                 if (reqTypeVal != null) {
@@ -1045,15 +1085,7 @@ public class PartySyncManager {
                 while ((ln = br.readLine()) != null) sb.append(ln);
                 br.close();
                 String resp = sb.toString().trim();
-                if (parseTmpFilesJson) {
-                    String rawUrl = extractJsonString(resp, "url");
-                    if (rawUrl.contains("tmpfiles.org/") && !rawUrl.contains("/dl/")) {
-                        rawUrl = rawUrl.replaceFirst("tmpfiles\\.org/", "tmpfiles.org/dl/");
-                    }
-                    return rawUrl.startsWith("http") ? rawUrl : null;
-                } else {
-                    return resp.startsWith("http") ? resp : null;
-                }
+                return resp.startsWith("http") ? resp : null;
             }
         } catch (Throwable ignored) {
         } finally {
@@ -1078,56 +1110,187 @@ public class PartySyncManager {
         guestDownloadingTrackKey = "";
         guestPrepared = false;
         lastSeekCorrectMs = 0L;
-        statusText = "🌐 Connecting Online Room " + cleanCode + "...";
+        statusText = "🌐 Joining Online Room " + cleanCode + "...";
         notifyState();
 
         onlineGuestPollThread = new Thread(new Runnable() {
             @Override
             public void run() {
+                calibrateOnlineUtcClock();
                 while (isGuest && isOnlineMode) {
+                    Socket sock = null;
                     try {
-                        long[] srvClock = new long[1];
-                        String body = httpGetWithServerTime(
-                                NTFY_BASE + cleanCode + "/json?since=20m&poll=1", 4000, srvClock);
-                        if (srvClock[0] > 0) {
-                            onlineClockDeltaMs = srvClock[0] - System.currentTimeMillis();
+                        sock = mqttConnect("iplay_g_" + cleanCode + "_" + (System.currentTimeMillis() % 10000));
+                        if (sock == null) {
+                            log("⚠️ Network unavailable — retrying Room " + cleanCode + "...");
+                            Thread.sleep(2500);
+                            continue;
                         }
-                        if (body != null && !body.isEmpty()) {
-                            String latestMsg = extractLastNtfyMessage(body);
-                            if (latestMsg != null && !latestMsg.isEmpty()) {
-                                applyOnlineSyncJson(latestMsg);
-                            } else {
-                                mainHandler.post(new Runnable() {
-                                    @Override public void run() {
-                                        if (!isGuest || !isOnlineMode) return;
-                                        statusText = "🌐 Room " + cleanCode + " Joined • Waiting for Host song…";
-                                        notifyState();
-                                    }
-                                });
+                        mqttGuestSock = sock;
+                        sock.setSoTimeout(30000);
+                        mqttSubscribe(sock, MQTT_TOPIC_PREFIX + cleanCode);
+                        mainHandler.post(new Runnable() {
+                            @Override public void run() {
+                                if (!isGuest || !isOnlineMode) return;
+                                statusText = "🌐 Connected Room " + cleanCode + " • Waiting for song…";
+                                notifyState();
+                            }
+                        });
+                        DataInputStream dis = new DataInputStream(new BufferedInputStream(sock.getInputStream()));
+                        long lastPing = System.currentTimeMillis();
+                        while (isGuest && isOnlineMode && !sock.isClosed()) {
+                            try {
+                                String payload = readNextMqttPublish(dis);
+                                if (payload != null && !payload.isEmpty() && payload.contains("\"title\"")) {
+                                    applyOnlineSyncJson(payload);
+                                }
+                            } catch (SocketTimeoutException ignored) {
+                                // Trigger periodic drift check even while idle on socket
+                                if (!guestLoadedTrackKey.isEmpty()) {
+                                    final boolean pl = guestHostPlaying;
+                                    long localEst = guestHostEpochMs - onlineClockDeltaMs;
+                                    long el = Math.max(0L, System.currentTimeMillis() - localEst);
+                                    final long exp = pl ? (guestHostPosMs + el) : guestHostPosMs;
+                                    mainHandler.post(new Runnable() {
+                                        @Override public void run() {
+                                            if (isGuest && isOnlineMode) syncGuestPlayerPosition(pl, exp, "🌐 Room " + cleanCode);
+                                        }
+                                    });
+                                }
+                            }
+                            long now = System.currentTimeMillis();
+                            if ((now - lastPing) > 20000L) {
+                                sendMqttPing(sock);
+                                lastPing = now;
                             }
                         }
                     } catch (Throwable e) {
-                        log("Online room waiting (" + cleanCode + "): " + e.getMessage());
+                        if (isGuest && isOnlineMode) log("Reconnecting Room " + cleanCode + "...");
+                    } finally {
+                        try { if (sock != null) sock.close(); } catch (Throwable ignored) {}
+                        mqttGuestSock = null;
                     }
-                    try { Thread.sleep(1600); } catch (InterruptedException e) { break; }
+                    try { Thread.sleep(1500); } catch (InterruptedException e) { break; }
                 }
             }
         }, "iPlay-OnlineGuest");
         onlineGuestPollThread.start();
     }
 
-    private String extractLastNtfyMessage(String ndjson) {
-        String last = null;
-        String[] lines = ndjson.split("[\\r\\n]+");
-        for (String line : lines) {
-            if (line.contains("\"event\":\"message\"") && line.contains("\"message\":\"")) {
-                String unescaped = extractJsonString(line, "message");
-                if (!unescaped.isEmpty() && unescaped.contains("\"title\"")) {
-                    last = unescaped.replace("\\\\", "\\");
+    private Socket mqttConnect(String clientId) {
+        for (String host : MQTT_BROKERS) {
+            Socket s = null;
+            try {
+                s = new Socket();
+                s.connect(new InetSocketAddress(host, 1883), 4500);
+                s.setSoTimeout(5000);
+                byte[] cid = clientId.getBytes(StandardCharsets.UTF_8);
+                ByteArrayOutputStream vhPl = new ByteArrayOutputStream();
+                vhPl.write(0x00); vhPl.write(0x04); vhPl.write('M'); vhPl.write('Q'); vhPl.write('T'); vhPl.write('T');
+                vhPl.write(0x04); // Protocol level 4 (MQTT 3.1.1)
+                vhPl.write(0x02); // Clean session
+                vhPl.write(0x00); vhPl.write(0x3C); // Keepalive 60s
+                vhPl.write((cid.length >> 8) & 0xFF); vhPl.write(cid.length & 0xFF);
+                vhPl.write(cid);
+
+                byte[] body = vhPl.toByteArray();
+                OutputStream os = s.getOutputStream();
+                os.write(0x10);
+                writeMqttVarLen(os, body.length);
+                os.write(body);
+                os.flush();
+
+                InputStream is = s.getInputStream();
+                byte[] ack = new byte[4];
+                int n = 0;
+                while (n < 4) {
+                    int r = is.read(ack, n, 4 - n);
+                    if (r <= 0) break;
+                    n += r;
                 }
+                if (n == 4 && (ack[0] & 0xFF) == 0x20 && ack[3] == 0x00) {
+                    return s;
+                }
+                s.close();
+            } catch (Throwable ignored) {
+                if (s != null) try { s.close(); } catch (Throwable ignored2) {}
             }
         }
-        return last;
+        return null;
+    }
+
+    private void mqttPublishRetained(Socket sock, String topic, String payload) throws IOException {
+        byte[] tBytes = topic.getBytes(StandardCharsets.UTF_8);
+        byte[] pBytes = payload.getBytes(StandardCharsets.UTF_8);
+        int remLen = 2 + tBytes.length + pBytes.length;
+        OutputStream os = sock.getOutputStream();
+        os.write(0x31); // PUBLISH QoS 0 + RETAIN=1
+        writeMqttVarLen(os, remLen);
+        os.write((tBytes.length >> 8) & 0xFF); os.write(tBytes.length & 0xFF);
+        os.write(tBytes);
+        os.write(pBytes);
+        os.flush();
+    }
+
+    private void mqttSubscribe(Socket sock, String topic) throws IOException {
+        byte[] tBytes = topic.getBytes(StandardCharsets.UTF_8);
+        int remLen = 2 + 2 + tBytes.length + 1;
+        OutputStream os = sock.getOutputStream();
+        os.write(0x82); // SUBSCRIBE QoS 1 frame
+        writeMqttVarLen(os, remLen);
+        os.write(0x00); os.write(0x01); // Packet ID 1
+        os.write((tBytes.length >> 8) & 0xFF); os.write(tBytes.length & 0xFF);
+        os.write(tBytes);
+        os.write(0x00); // QoS 0
+        os.flush();
+    }
+
+    private void sendMqttPing(Socket sock) {
+        if (sock == null || sock.isClosed()) return;
+        try {
+            OutputStream os = sock.getOutputStream();
+            os.write(0xC0); os.write(0x00); os.flush();
+        } catch (Throwable ignored) {}
+    }
+
+    private String readNextMqttPublish(DataInputStream dis) throws IOException {
+        int cmd = dis.readUnsignedByte();
+        int remLen = readMqttVarLen(dis);
+        if (remLen <= 0 || remLen > 262144) {
+            if (remLen > 0) dis.skipBytes(remLen);
+            return null;
+        }
+        byte[] buf = new byte[remLen];
+        dis.readFully(buf);
+        if ((cmd & 0xF0) == 0x30) {
+            if (remLen < 2) return null;
+            int tLen = ((buf[0] & 0xFF) << 8) | (buf[1] & 0xFF);
+            int offset = 2 + tLen + (((cmd & 0x06) != 0) ? 2 : 0);
+            if (offset < remLen) {
+                return new String(buf, offset, remLen - offset, StandardCharsets.UTF_8);
+            }
+        }
+        return null;
+    }
+
+    private static void writeMqttVarLen(OutputStream os, int len) throws IOException {
+        do {
+            int d = len % 128;
+            len /= 128;
+            if (len > 0) d |= 0x80;
+            os.write(d);
+        } while (len > 0);
+    }
+
+    private static int readMqttVarLen(DataInputStream dis) throws IOException {
+        int mult = 1, val = 0, enc;
+        do {
+            enc = dis.readUnsignedByte();
+            val += (enc & 0x7F) * mult;
+            mult *= 128;
+            if (mult > 2097152) throw new IOException("Bad MQTT var len");
+        } while ((enc & 0x80) != 0);
+        return val;
     }
 
     private void applyOnlineSyncJson(String json) {
@@ -1568,9 +1731,15 @@ public class PartySyncManager {
             try {
                 conn = (HttpURLConnection) new URL(urlStr).openConnection();
                 conn.setInstanceFollowRedirects(true);
-                conn.setConnectTimeout(5000);
-                conn.setReadTimeout(20000);
+                if (urlStr.contains("temp.sh/")) {
+                    conn.setRequestMethod("POST");
+                }
+                conn.setRequestProperty("User-Agent", "curl/8.5.0");
+                conn.setConnectTimeout(6000);
+                conn.setReadTimeout(25000);
                 if (conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) return null;
+                String ct = conn.getContentType();
+                if (ct != null && ct.toLowerCase(Locale.US).contains("text/html")) return null;
                 long len = conn.getContentLengthLong();
                 if (len > 38L * 1024L * 1024L) return null;
                 File tmp = new File(appCtx.getCacheDir(), "tmp_" + outFile.getName());
@@ -1671,6 +1840,10 @@ public class PartySyncManager {
 
         try { if (serverSocket != null) serverSocket.close(); } catch (Throwable ignored) {}
         serverSocket = null;
+        try { if (mqttHostSock != null) mqttHostSock.close(); } catch (Throwable ignored) {}
+        mqttHostSock = null;
+        try { if (mqttGuestSock != null) mqttGuestSock.close(); } catch (Throwable ignored) {}
+        mqttGuestSock = null;
 
         releaseGuestPlayer();
         wifiGuestsLastSeen.clear();
