@@ -11,8 +11,8 @@
 
 **iPlay** is a fast, lightweight, privacy-first (**No Tracking • No Ads**) Android HD video & music player featuring a **PIN-Locked 🔒 Private Video Vault**, YouTube-style **Pop-up Floating Mini Video (PiP)**, live **Seekbar Frame Preview**, an integrated **Dolby Atmos 7.1** virtual surround audio engine with a live **7.1 Room Surround Visualizer**, **Music Player 3D Virtual Soundstage**, **Background Music Playback** with notification & lock-screen controls, **Video Enhance HD Studio**, **Direct GitHub Auto-Update**, 12 themes, and **Zero Background Battery Saver**.
 
-- **App Name:** `iPlay` (`com.buddyapps.atmosplayer`)
-- **Current Version:** `v9.4` (`versionCode 47` • Dedicated Full-Screen Music Share Studio with Top 6-Digit Code Entry, Zero-Rate-Limit MQTT + Catbox Relay & Offline Wi-Fi Browser Sync)
+- **App Name:** `iPlay` (`com.buddyapps.iplay`)
+- **Current Version:** `v9.5` (`versionCode 48` • Official `com.buddyapps.iplay` Package ID + Dedicated Full-Screen Music Share Studio with Top 6-Digit Code Entry, Zero-Rate-Limit MQTT + Catbox Relay & Offline Wi-Fi Browser Sync)
 - **Privacy Guarantee:** **No Track • No Ads • Offline-First • Open Source (MIT)**
 - **Min SDK:** Android 8.0 (API 26) | **Target SDK:** API 36 (ARM64 Universal Codec Engine)
 - **Developer:** Santosh Thakur (`skt019@gmail.com`)
@@ -23,11 +23,11 @@
 
 - **Official Website:** [https://skt019.github.io/iPlay/](https://skt019.github.io/iPlay/)
 - **Latest Release:** [Releases Page](https://github.com/skt019/iPlay/releases/latest)
-- **Direct APK Download:** [iPlay-v9.4.apk](https://github.com/skt019/iPlay/releases/latest/download/iPlay-v9.4.apk)
+- **Direct APK Download:** [iPlay-v9.5.apk](https://github.com/skt019/iPlay/releases/latest/download/iPlay-v9.5.apk)
 - **Obtainium Config:** [`obtainium.json`](obtainium.json) · **Source URL for Obtainium:** `https://github.com/skt019/iPlay`
 - **License:** [MIT License](LICENSE)
 
-<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.buddyapps.atmosplayer%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fskt019%2FiPlay%22%2C%22author%22%3A%22skt019%22%2C%22name%22%3A%22iPlay%22%7D">
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.buddyapps.iplay%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fskt019%2FiPlay%22%2C%22author%22%3A%22skt019%22%2C%22name%22%3A%22iPlay%22%7D">
   <img src="assets/badges/badge_obtainium.png" alt="Get it on Obtainium" height="52" />
 </a>
 

@@ -1,0 +1,4 @@
+iPlay Pro v9.5:
+- Changed official Android package name (applicationId) to com.buddyapps.iplay.
+- Updated ApkFileProvider authority, broadcast/service Intent actions, Obtainium metadata, and website/README links to com.buddyapps.iplay.
+- Includes dedicated full-screen Music Share Studio with top 6-Digit Code entry, MQTT v3.1.1 real-time party sync + Catbox/Temp.sh audio relay, Offline Wi-Fi Browser sharing, Colourful 3D Icons & 1,278 fast IPTV channels.

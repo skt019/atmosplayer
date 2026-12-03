@@ -1,4 +1,4 @@
-package com.buddyapps.atmosplayer;
+package com.buddyapps.iplay;
 
 import android.Manifest;
 import android.app.Activity;
@@ -114,7 +114,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private static final int REQ_NOTIF_PERM = 4401;
     private static final int REQ_PICK_SUB = 4402;
     private static final int REQ_PICK_LRC = 4403;
-    private static final String ACTION_PIP_CONTROL = "com.buddyapps.atmosplayer.PIP_CONTROL";
+    private static final String ACTION_PIP_CONTROL = "com.buddyapps.iplay.PIP_CONTROL";
     private static final String EXTRA_PIP_CMD = "pip_cmd";
     private static final int PIP_CMD_TOGGLE = 1;
     private static final int PIP_CMD_PREV = 2;

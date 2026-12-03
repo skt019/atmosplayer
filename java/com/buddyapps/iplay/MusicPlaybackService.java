@@ -1,4 +1,4 @@
-package com.buddyapps.atmosplayer;
+package com.buddyapps.iplay;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -43,12 +43,12 @@ public class MusicPlaybackService extends Service {
     public static final String CHANNEL_ID = "atmos_music_playback";
     public static final int NOTIF_ID = 7101;
 
-    public static final String ACTION_PLAY_PENDING = "com.buddyapps.atmosplayer.ACTION_PLAY_PENDING";
-    public static final String ACTION_TOGGLE = "com.buddyapps.atmosplayer.ACTION_TOGGLE";
-    public static final String ACTION_NEXT = "com.buddyapps.atmosplayer.ACTION_NEXT";
-    public static final String ACTION_PREV = "com.buddyapps.atmosplayer.ACTION_PREV";
-    public static final String ACTION_STOP = "com.buddyapps.atmosplayer.ACTION_STOP";
-    public static final String ACTION_SYNC_FG = "com.buddyapps.atmosplayer.ACTION_SYNC_FG";
+    public static final String ACTION_PLAY_PENDING = "com.buddyapps.iplay.ACTION_PLAY_PENDING";
+    public static final String ACTION_TOGGLE = "com.buddyapps.iplay.ACTION_TOGGLE";
+    public static final String ACTION_NEXT = "com.buddyapps.iplay.ACTION_NEXT";
+    public static final String ACTION_PREV = "com.buddyapps.iplay.ACTION_PREV";
+    public static final String ACTION_STOP = "com.buddyapps.iplay.ACTION_STOP";
+    public static final String ACTION_SYNC_FG = "com.buddyapps.iplay.ACTION_SYNC_FG";
 
     public interface Listener {
         void onTrackChanged(int index);

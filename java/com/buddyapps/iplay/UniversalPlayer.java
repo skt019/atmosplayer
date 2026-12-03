@@ -1,4 +1,4 @@
-package com.buddyapps.atmosplayer;
+package com.buddyapps.iplay;
 
 import android.content.Context;
 import android.content.res.AssetFileDescriptor;

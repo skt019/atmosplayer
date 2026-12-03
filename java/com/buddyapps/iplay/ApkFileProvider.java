@@ -1,4 +1,4 @@
-package com.buddyapps.atmosplayer;
+package com.buddyapps.iplay;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;

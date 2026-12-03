@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.buddyapps.atmosplayer">
+    package="com.buddyapps.iplay">
 
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
@@ -135,7 +135,7 @@
 
         <provider
             android:name=".ApkFileProvider"
-            android:authorities="com.buddyapps.atmosplayer.apkprovider"
+            android:authorities="com.buddyapps.iplay.apkprovider"
             android:exported="false"
             android:grantUriPermissions="true" />
 

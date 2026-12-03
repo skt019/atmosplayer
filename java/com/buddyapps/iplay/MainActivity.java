@@ -1,4 +1,4 @@
-package com.buddyapps.atmosplayer;
+package com.buddyapps.iplay;
 
 import android.Manifest;
 import android.app.Activity;
@@ -222,9 +222,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Brand-New Full-Screen Music Share Studio: Dedicated screen (zero popup keyboard bugs!) with giant 6-Digit Room Code entry RIGHT AT THE TOP so you can type & join immediately.",
-                "• Zero-Limit Real-Time Sync Engine: Upgraded Online Party Room to persistent MQTT v3.1.1 (broker.emqx.io / hivemq) + verified Catbox/Temp.sh direct audio relay (no ntfy 429 rate limits or broken HTML links!), alongside Offline Wi-Fi + Browser Link.",
-                "• Keeps Vibrant Colourful 3D Icons, 1,278 Instant-Start IPTV Channels & 13 Spotlight Pro Themes."
+                "• Official Package Name Upgraded: Now running cleanly as com.buddyapps.iplay (v" + verName + ").",
+                "• Full-Screen Music Share Studio: Dedicated screen (zero popup keyboard bugs!) with giant 6-Digit Room Code entry RIGHT AT THE TOP so you can type & join immediately.",
+                "• Zero-Limit Real-Time Sync Engine: Persistent MQTT v3.1.1 + Catbox/Temp.sh direct audio relay, Offline Wi-Fi + Browser Link, Vibrant Colourful Icons & 1,278 Fast IPTV Channels."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
