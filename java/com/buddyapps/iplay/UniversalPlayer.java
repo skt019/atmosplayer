@@ -184,6 +184,8 @@ public class UniversalPlayer {
     private int cachedDuration = 0;
     private float currentSpeed = 1.0f;
     private float currentPitch = 1.0f;
+    private float appliedSpeed = 1.0f;
+    private float appliedPitch = 1.0f;
     private int decoderMode = DECODER_AUTO;
     private int pendingResumeMs = 0;
     private Uri pendingSubUri = null;
@@ -572,6 +574,8 @@ public class UniversalPlayer {
         releaseInternalPlayers();
         usingVlc = false;
         prepared = false;
+        appliedSpeed = 1.0f;
+        appliedPitch = 1.0f;
         sysMp = new MediaPlayer();
         try {
             if (keepWakeLock) {
@@ -688,6 +692,8 @@ public class UniversalPlayer {
         }
         usingVlc = true;
         prepared = false;
+        appliedSpeed = 1.0f;
+        appliedPitch = 1.0f;
 
         try {
             vlcMp = new org.videolan.libvlc.MediaPlayer(vlc);
@@ -1009,6 +1015,12 @@ public class UniversalPlayer {
         this.currentSpeed = Math.max(0.25f, Math.min(3.0f, speed));
         this.currentPitch = Math.max(0.5f, Math.min(2.0f, pitch));
         if (released || !prepared) return;
+        // Never reconfigure an already-correct pipeline: setPlaybackParams() at 1.0x on many
+        // devices restarts the audio sink and causes a visible start-up stall.
+        if (Math.abs(this.currentSpeed - appliedSpeed) < 0.001f
+                && Math.abs(this.currentPitch - appliedPitch) < 0.001f) {
+            return;
+        }
         try {
             if (usingVlc && vlcMp != null) {
                 vlcMp.setRate(this.currentSpeed);
@@ -1020,6 +1032,8 @@ public class UniversalPlayer {
                 sysMp.setPlaybackParams(params);
                 if (!wasPlaying) sysMp.pause();
             }
+            appliedSpeed = this.currentSpeed;
+            appliedPitch = this.currentPitch;
         } catch (Throwable ignored) {}
     }
 

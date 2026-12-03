@@ -377,15 +377,19 @@ public class PartySyncManager {
                 hostTracks.clear();
                 hostTracks.addAll(playlist);
             }
-            hostIndex = startIndex;
-            lastSyncedFirstUri = playlist.get(0).uriString != null ? playlist.get(0).uriString : "";
+            // Never trust a caller-provided index: a filtered/rebuilt queue can be shorter.
+            int safeStart = Math.max(0, Math.min(playlist.size() - 1, startIndex));
+            hostIndex = safeStart;
+            VideoItem firstItem = playlist.get(0);
+            lastSyncedFirstUri = (firstItem != null && firstItem.uriString != null) ? firstItem.uriString : "";
             lastSyncedCount = playlist.size();
-            String curU = playlist.get(startIndex).uriString != null ? playlist.get(startIndex).uriString : "";
+            VideoItem curItem = playlist.get(safeStart);
+            String curU = (curItem != null && curItem.uriString != null) ? curItem.uriString : "";
             hostTrackKey = hostIndex + "_" + (curU.hashCode() & 0x7fffffff);
 
             boolean alreadySameTrack = svc != null && svc.hasQueue()
-                    && playlist.get(startIndex).uriString != null
-                    && playlist.get(startIndex).uriString.equals(
+                    && curItem != null && curItem.uriString != null
+                    && curItem.uriString.equals(
                             svc.getQueueUris().get(Math.max(0, Math.min(svc.getCurrentIndex(), svc.getQueueUris().size() - 1))));
             if (!alreadySameTrack) {
                 List<String> uris = new ArrayList<>();

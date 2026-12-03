@@ -1,0 +1,6 @@
+iPlay Pro v9.6:
+- IPTV starts much faster: live streams begin playback immediately, HLS quality variants are fetched only when you open the quality menu, and no-op speed reconfiguration no longer stalls the first frame.
+- Play-Store-friendly install: removed REQUEST_INSTALL_PACKAGES, unused Bluetooth and location permissions, and the in-app APK installer. Updates now open the official download page in your browser, so Android shows only its normal one-time install confirmation.
+- Bug fixes: null-safe IPTV channel queue, safer stream fallback, faster channel switching, and no duplicate playlist fetches.
+- Music Share docs corrected to Wi-Fi / Hotspot + Online Room (Bluetooth sharing removed).
+- Package: com.buddyapps.iplay • 1,278 live IPTV channels • No Track • No Ads • MIT.

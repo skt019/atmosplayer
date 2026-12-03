@@ -3671,12 +3671,17 @@ public class MainActivity extends Activity {
     }
 
     private void playIptvChannel(IptvStore.Channel target) {
+        if (target == null || target.url == null || target.url.isEmpty()) {
+            Toast.makeText(this, "This channel has no playable stream URL", Toast.LENGTH_SHORT).show();
+            return;
+        }
         QueueTransfer.putStreamHeaders(target.url, target.userAgent, target.referrer);
         List<VideoItem> queue = new ArrayList<>();
         int startIdx = 0;
         for (Object obj : displayRows) {
             if (obj instanceof IptvStore.Channel) {
                 IptvStore.Channel ch = (IptvStore.Channel) obj;
+                if (ch.url == null || ch.url.isEmpty()) continue;
                 QueueTransfer.putStreamHeaders(ch.url, ch.userAgent, ch.referrer);
                 VideoItem vi = new VideoItem();
                 vi.uriString = ch.url;

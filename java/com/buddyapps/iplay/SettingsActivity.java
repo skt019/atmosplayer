@@ -394,7 +394,7 @@ public class SettingsActivity extends Activity {
                     }
                 });
         addActionRow("Check for Updates Now",
-                "Installed: v" + UpdateChecker.getInstalledVersionName(this) + " • Direct GitHub APK update",
+                "Installed: v" + UpdateChecker.getInstalledVersionName(this) + " • Opens official download page in browser",
                 new Runnable() {
                     @Override public void run() {
                         UpdateChecker.checkForUpdates(SettingsActivity.this, true);

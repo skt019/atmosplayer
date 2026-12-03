@@ -3395,6 +3395,14 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             public void onPrepared(UniversalPlayer p) {
                 if (mediaPlayer != p) return;
                 isPrepared = true;
+                final boolean httpLive = UniversalPlayer.isHttpStream(uriStr);
+                // IPTV / HLS live streams: start the first frame immediately so no UI or DSP
+                // setup below can delay playback (this was the "IPTV takes long to start" bug).
+                // Local files keep the seek-then-play order further down.
+                if (httpLive) {
+                    requestAudioFocus();
+                    p.start();
+                }
                 if (!audio) {
                     videoWidth = Math.max(1, p.getVideoWidth());
                     videoHeight = Math.max(1, p.getVideoHeight());
@@ -3404,39 +3412,33 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                         applyConfiguredOrientation();
                     }
                     updateQualityChipLabel();
-                    if (UniversalPlayer.isHttpStream(uriStr)) {
+                    if (httpLive) {
                         new Thread(new Runnable() {
                             @Override public void run() {
                                 new IptvStore(PlayerActivity.this).markChannelResult(uriStr, true);
                             }
                         }).start();
-                        if (currentStreamVariants.isEmpty()) {
-                            p.fetchHlsVariantsAsync(new UniversalPlayer.VariantCallback() {
-                                @Override public void onVariantsLoaded(List<UniversalPlayer.StreamVariant> variants) {
-                                    currentStreamVariants.clear();
-                                    if (variants != null) currentStreamVariants.addAll(variants);
-                                    updateQualityChipLabel();
-                                }
-                            });
-                        }
                     }
                 }
                 int dur = Math.max(0, p.getDuration());
                 seekBar.setMax(dur);
                 totalTimeTv.setText(VideoItem.formatDuration(dur));
 
-                int saved = settings.getSavedPosition(uriStr);
-                if (saved > 2000 && saved < dur - 3000) {
-                    p.seekTo(saved);
+                if (!httpLive) {
+                    int saved = settings.getSavedPosition(uriStr);
+                    if (saved > 2000 && saved < dur - 3000) {
+                        p.seekTo(saved);
+                    }
+                    requestAudioFocus();
+                    p.start();
                 }
 
+                // Post-start DSP/audio-track tuning is safe for both live and local media.
                 autoSelectPreferredAudioTrack(p);
                 int sid = p.getAudioSessionId();
                 if (sid > 0) atmosEngine.attachToSession(sid);
                 atmosEngine.applySpeakerBalance(p);
                 applySpeed();
-                requestAudioFocus();
-                p.start();
                 refreshHeaderState();
                 handler.removeCallbacks(routeReattachRunnable);
                 handler.postDelayed(new Runnable() {
@@ -3548,6 +3550,17 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     }
 
     private void showVideoQualityDialog() {
+        // Fetch HLS variants lazily (only when the user asks for quality) so opening a
+        // channel never wastes a second playlist round-trip that delays first playback.
+        if (currentStreamVariants.isEmpty() && mediaPlayer != null
+                && UniversalPlayer.isHttpStream(mediaPlayer.getMasterUriStr())) {
+            mediaPlayer.fetchHlsVariantsAsync(new UniversalPlayer.VariantCallback() {
+                @Override public void onVariantsLoaded(List<UniversalPlayer.StreamVariant> variants) {
+                    currentStreamVariants.clear();
+                    if (variants != null) currentStreamVariants.addAll(variants);
+                }
+            });
+        }
         final List<UniversalPlayer.StreamVariant> options = new ArrayList<>();
         if (currentStreamVariants.size() > 1) {
             options.addAll(currentStreamVariants);

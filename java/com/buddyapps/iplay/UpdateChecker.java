@@ -275,7 +275,7 @@ public final class UpdateChecker {
         btnRow.addView(laterBtn);
 
         TextView updateBtn = new TextView(activity);
-        updateBtn.setText("Update Now");
+        updateBtn.setText("Download Update");
         updateBtn.setTextSize(13.5f);
         updateBtn.setTypeface(null, Typeface.BOLD);
         updateBtn.setGravity(Gravity.CENTER);
@@ -301,205 +301,15 @@ public final class UpdateChecker {
     }
 
     private static void downloadAndInstallApk(final Activity activity, final ReleaseInfo info) {
-        if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
-            new AlertDialog.Builder(activity)
-                    .setTitle("Allow App Updates")
-                    .setMessage("Enable 'Allow from this source' so iPlay can install updates directly from GitHub.")
-                    .setPositiveButton("Open Settings", new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface dialog, int which) {
-                            try {
-                                Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                        Uri.parse("package:" + activity.getPackageName()));
-                                activity.startActivity(i);
-                            } catch (Throwable t) {
-                                openInBrowser(activity, info.htmlUrl);
-                            }
-                        }
-                    })
-                    .setNeutralButton("Open Browser", new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface d, int w) {
-                            openInBrowser(activity, info.apkUrl);
-                        }
-                    })
-                    .setNegativeButton("Cancel", null)
-                    .show();
-            return;
-        }
-
-        LinearLayout box = new LinearLayout(activity);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(UiHelper.borderedRectPx(
-                activity, UiHelper.BG_MODAL, UiHelper.BORDER_SUBTLE, 1, 16));
-        int pad = UiHelper.dp(activity, 18);
-        box.setPadding(pad, pad, pad, pad);
-
-        LinearLayout dlHdrRow = new LinearLayout(activity);
-        dlHdrRow.setOrientation(LinearLayout.HORIZONTAL);
-        dlHdrRow.setGravity(Gravity.CENTER_VERTICAL);
-        android.widget.ImageView dlLogoIv = UiHelper.makeAppLogoView(activity, 26);
-        LinearLayout.LayoutParams dlLp = (LinearLayout.LayoutParams) dlLogoIv.getLayoutParams();
-        dlLp.rightMargin = UiHelper.dp(activity, 10);
-        dlLogoIv.setLayoutParams(dlLp);
-        dlHdrRow.addView(dlLogoIv);
-
-        final TextView titleTv = new TextView(activity);
-        titleTv.setText("Downloading iPlay v" + info.versionName + "…");
-        titleTv.setTextColor(UiHelper.TEXT_PRIMARY);
-        titleTv.setTextSize(15);
-        titleTv.setTypeface(null, Typeface.BOLD);
-        dlHdrRow.addView(titleTv);
-        box.addView(dlHdrRow);
-
-        final ProgressBar pb = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
-        pb.setMax(100);
-        pb.setIndeterminate(info.sizeBytes <= 0);
-        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        pbLp.topMargin = UiHelper.dp(activity, 12);
-        pbLp.bottomMargin = UiHelper.dp(activity, 8);
-        pb.setLayoutParams(pbLp);
-        box.addView(pb);
-
-        final TextView statusTv = new TextView(activity);
-        statusTv.setText("Connecting to GitHub…");
-        statusTv.setTextColor(UiHelper.TEXT_SECONDARY);
-        statusTv.setTextSize(12);
-        box.addView(statusTv);
-
-        final boolean[] cancelled = {false};
-        final AlertDialog progDlg = new AlertDialog.Builder(activity)
-                .setView(box)
-                .setCancelable(false)
-                .setNegativeButton("Cancel", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        cancelled[0] = true;
-                    }
-                })
-                .create();
-        progDlg.show();
-        if (progDlg.getWindow() != null) {
-            progDlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-        }
-
-        final Handler handler = new Handler(Looper.getMainLooper());
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                File outFile = null;
-                HttpURLConnection conn = null;
-                try {
-                    String currentUrl = info.apkUrl;
-                    for (int hop = 0; hop < 6; hop++) {
-                        conn = (HttpURLConnection) new URL(currentUrl).openConnection();
-                        conn.setInstanceFollowRedirects(true);
-                        conn.setConnectTimeout(15000);
-                        conn.setReadTimeout(20000);
-                        conn.setRequestProperty("User-Agent", "iPlay-Android");
-                        int code = conn.getResponseCode();
-                        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                            String next = conn.getHeaderField("Location");
-                            conn.disconnect();
-                            if (next == null || next.isEmpty()) break;
-                            currentUrl = next;
-                        } else {
-                            break;
-                        }
-                    }
-                    if (conn == null || conn.getResponseCode() != 200) {
-                        throw new Exception("HTTP download failed");
-                    }
-                    final long total = conn.getContentLengthLong() > 0
-                            ? conn.getContentLengthLong()
-                            : info.sizeBytes;
-
-                    File dir = new File(activity.getCacheDir(), "updates");
-                    if (!dir.exists()) dir.mkdirs();
-                    File tmpFile = new File(dir, "iPlay-update.apk.tmp");
-                    outFile = new File(dir, "iPlay-update.apk");
-                    if (outFile.exists()) outFile.delete();
-
-                    InputStream is = conn.getInputStream();
-                    FileOutputStream fos = new FileOutputStream(tmpFile);
-                    byte[] buf = new byte[16384];
-                    long downloaded = 0L;
-                    long lastUiMs = 0L;
-                    int n;
-                    while ((n = is.read(buf)) != -1) {
-                        if (cancelled[0]) {
-                            fos.close();
-                            is.close();
-                            tmpFile.delete();
-                            return;
-                        }
-                        fos.write(buf, 0, n);
-                        downloaded += n;
-                        long now = System.currentTimeMillis();
-                        if (now - lastUiMs > 120) {
-                            lastUiMs = now;
-                            final long dlSnap = downloaded;
-                            handler.post(new Runnable() {
-                                @Override
-                                public void run() {
-                                    if (total > 0) {
-                                        pb.setIndeterminate(false);
-                                        int pct = (int) Math.min(100, (dlSnap * 100L) / total);
-                                        pb.setProgress(pct);
-                                        statusTv.setText(String.format("%.1f / %.1f MB (%d%%)",
-                                                dlSnap / (1024f * 1024f), total / (1024f * 1024f), pct));
-                                    } else {
-                                        statusTv.setText(String.format("%.1f MB downloaded…",
-                                                dlSnap / (1024f * 1024f)));
-                                    }
-                                }
-                            });
-                        }
-                    }
-                    fos.flush();
-                    fos.close();
-                    is.close();
-                    if (!tmpFile.renameTo(outFile)) {
-                        throw new Exception("Could not save APK file");
-                    }
-
-                    final File finalApk = outFile;
-                    handler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (progDlg.isShowing()) progDlg.dismiss();
-                            if (cancelled[0] || !finalApk.exists()) return;
-                            try {
-                                Uri apkUri = Uri.parse("content://" + activity.getPackageName()
-                                        + ".apkprovider/" + finalApk.getName());
-                                Intent install = new Intent(Intent.ACTION_VIEW);
-                                install.setDataAndType(apkUri, "application/vnd.android.package-archive");
-                                install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                        | Intent.FLAG_ACTIVITY_NEW_TASK);
-                                activity.startActivity(install);
-                            } catch (Throwable t) {
-                                Toast.makeText(activity,
-                                        "Opening GitHub APK download…", Toast.LENGTH_SHORT).show();
-                                openInBrowser(activity, info.apkUrl);
-                            }
-                        }
-                    });
-                } catch (Throwable e) {
-                    handler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (progDlg.isShowing()) progDlg.dismiss();
-                            if (!cancelled[0]) {
-                                Toast.makeText(activity,
-                                        "Download failed — opening GitHub release", Toast.LENGTH_SHORT).show();
-                                openInBrowser(activity, info.htmlUrl);
-                            }
-                        }
-                    });
-                } finally {
-                    if (conn != null) conn.disconnect();
-                }
-            }
-        }).start();
+        // Play-Store-friendly update flow: iPlay no longer requests REQUEST_INSTALL_PACKAGES
+        // or installs APKs itself (that is what triggered the repeated "install unknown
+        // apps / Play Protect" prompts). The browser or Obtainium handles the download and
+        // Android shows its normal one-time confirmation for a sideloaded APK.
+        Toast.makeText(activity,
+                "Opening download page for iPlay v" + info.versionName + "…",
+                Toast.LENGTH_SHORT).show();
+        String target = (info.apkUrl != null && !info.apkUrl.isEmpty()) ? info.apkUrl : info.htmlUrl;
+        openInBrowser(activity, target);
     }
 
     private static void openInBrowser(Activity activity, String url) {
