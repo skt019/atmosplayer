@@ -1431,31 +1431,31 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         });
         topBar.addView(atmosBadgeTv);
 
-        pipBtn = makeTopIconBtn(GLYPH_PIP, Color.WHITE);
+        pipBtn = makeTopIconBtn(GLYPH_PIP, Color.parseColor("#38BDF8"));
         pipBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { enterVideoPipMode(); }
         });
         topBar.addView(pipBtn);
 
-        topFavBtn = makeTopIconBtn(GLYPH_STAR_OUTLINE, Color.WHITE);
+        topFavBtn = makeTopIconBtn(GLYPH_STAR_OUTLINE, Color.parseColor("#FBBF24"));
         topFavBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { toggleCurrentFavourite(); }
         });
         topBar.addView(topFavBtn);
 
-        sleepBtn = makeTopIconBtn(GLYPH_SLEEP, Color.WHITE);
+        sleepBtn = makeTopIconBtn(GLYPH_SLEEP, Color.parseColor("#C084FC"));
         sleepBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showSleepTimerDialog(); }
         });
         topBar.addView(sleepBtn);
 
-        TextView queueBtn = makeTopIconBtn(GLYPH_QUEUE, Color.WHITE);
+        TextView queueBtn = makeTopIconBtn(GLYPH_QUEUE, Color.parseColor("#34D399"));
         queueBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showQueueOverlay(); }
         });
         topBar.addView(queueBtn);
 
-        moreTopBtn = makeTopIconBtn(GLYPH_MORE, Color.WHITE);
+        moreTopBtn = makeTopIconBtn(GLYPH_MORE, Color.parseColor("#F472B6"));
         moreTopBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showPlayerMoreMenu(v); }
         });
@@ -1749,37 +1749,37 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         brLp.topMargin = UiHelper.dp(this, 8);
         btnRow.setLayoutParams(brLp);
 
-        TextView lockActionBtn = makePremiumBottomAction(GLYPH_LOCK, "Lock");
+        TextView lockActionBtn = makePremiumBottomAction(GLYPH_LOCK, "Lock", Color.parseColor("#FBBF24"));
         lockActionBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setScreenLocked(true); }
         });
         btnRow.addView(lockActionBtn);
 
-        TextView rotateActionBtn = makePremiumBottomAction(GLYPH_ROTATE, "Rotate");
+        TextView rotateActionBtn = makePremiumBottomAction(GLYPH_ROTATE, "Rotate", Color.parseColor("#38BDF8"));
         rotateActionBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { cycleOrientation(); }
         });
         btnRow.addView(rotateActionBtn);
 
-        audioTrackBtn = makePremiumBottomAction(GLYPH_AUDIO, "Audio");
+        audioTrackBtn = makePremiumBottomAction(GLYPH_AUDIO, "Audio", Color.parseColor("#C084FC"));
         audioTrackBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showAudioAndSubtitleDialog(); }
         });
         btnRow.addView(audioTrackBtn);
 
-        subBtn = makePremiumBottomAction(GLYPH_SUB, "CC");
+        subBtn = makePremiumBottomAction(GLYPH_SUB, "CC", Color.parseColor("#34D399"));
         subBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showSubtitleTrackDialog(); }
         });
         btnRow.addView(subBtn);
 
-        speedBtn = makePremiumBottomAction(GLYPH_SPEED, SPEEDS[speedIndex] + "x");
+        speedBtn = makePremiumBottomAction(GLYPH_SPEED, SPEEDS[speedIndex] + "x", Color.parseColor("#FB923C"));
         speedBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showVideoSpeedSheet(); }
         });
         btnRow.addView(speedBtn);
 
-        enhanceBtn = makePremiumBottomAction(GLYPH_ENHANCE, "HD");
+        enhanceBtn = makePremiumBottomAction(GLYPH_ENHANCE, "HD", Color.parseColor("#F472B6"));
         enhanceBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showVideoEnhanceOverlay(); }
         });
@@ -2514,7 +2514,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         lp.leftMargin = UiHelper.dp(this, 4);
         tv.setLayoutParams(lp);
         tv.setBackground(UiHelper.borderedRectPx(
-                this, Color.argb(135, 18, 26, 46), Color.argb(95, 255, 255, 255), 1, 11));
+                this, Color.argb(150, 16, 24, 42), UiHelper.withAlpha(tintColor, 115), 1, 11));
         setButtonGlyph(tv, glyph, 18, tintColor);
         return tv;
     }
@@ -2555,13 +2555,17 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                 this, Color.argb(175, 16, 22, 38), Color.argb(110, 255, 255, 255), 1, sizeDp / 2));
         tv.setLayoutParams(new LinearLayout.LayoutParams(
                 UiHelper.dp(this, sizeDp), UiHelper.dp(this, sizeDp)));
-        Drawable g = new PlayerGlyphDrawable(this, glyph, 16, Color.WHITE);
+        Drawable g = new PlayerGlyphDrawable(this, glyph, 16, Color.parseColor("#7DD3FC"));
         g.setBounds(0, 0, g.getIntrinsicWidth(), g.getIntrinsicHeight());
         tv.setCompoundDrawables(null, g, null, null);
         return tv;
     }
 
     private TextView makePremiumBottomAction(int glyph, String label) {
+        return makePremiumBottomAction(glyph, label, Color.WHITE);
+    }
+
+    private TextView makePremiumBottomAction(int glyph, String label, int tintColor) {
         TextView tv = new TextView(this);
         tv.setText(label);
         tv.setTextColor(Color.WHITE);
@@ -2578,8 +2582,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         lp.rightMargin = UiHelper.dp(this, 3);
         tv.setLayoutParams(lp);
         tv.setBackground(UiHelper.borderedRectPx(
-                this, Color.argb(125, 18, 25, 44), Color.argb(72, 255, 255, 255), 1, 12));
-        Drawable g = new PlayerGlyphDrawable(this, glyph, 17, Color.WHITE);
+                this, Color.argb(145, 18, 25, 44), UiHelper.withAlpha(tintColor, 110), 1, 12));
+        Drawable g = new PlayerGlyphDrawable(this, glyph, 17, tintColor);
         g.setBounds(0, 0, g.getIntrinsicWidth(), g.getIntrinsicHeight());
         tv.setCompoundDrawables(null, g, null, null);
         return tv;

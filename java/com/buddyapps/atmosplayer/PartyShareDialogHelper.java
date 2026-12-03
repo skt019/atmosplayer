@@ -1,23 +1,20 @@
 package com.buddyapps.atmosplayer;
 
-import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
-import android.os.Build;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -28,16 +25,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Multi-Phone Offline Music Sharing UI (v8.6):
- *  - Automatically mirrors active MusicPlaybackService song & controls (Host)
- *  - Mode 1: Wi-Fi / Mobile Hotspot (unlimited iPlay phones, instant streaming)
- *  - Mode 2: Bluetooth Multi-Phone RFCOMM Sync (iPlay <-> iPlay pure Bluetooth, up to ~6 phones,
- *            plus offline Bluetooth file share fallback)
+ * Friendly Multi-Device Music Sharing UI (v9.3 — Zero Bluetooth):
+ *  - Mode 1: Offline Wi-Fi / Hotspot + Any Browser Web Player (http://<ip>:18765/)
+ *  - Mode 2: Online 6-Digit Party Room Code (works anywhere over 4G/5G Mobile Data or separate Wi-Fi)
  */
 public final class PartyShareDialogHelper {
 
     private static PartySyncManager sharedManager;
-    private static int selectedTab = 0; // 0 = Wi-Fi / Hotspot, 1 = Bluetooth Sync
+    private static int selectedTab = 0; // 0 = Offline Wi-Fi, 1 = Online Room
 
     private PartyShareDialogHelper() {}
 
@@ -57,9 +52,11 @@ public final class PartyShareDialogHelper {
         final List<VideoItem> allMusic = new ArrayList<>();
         if (allMusicInput != null) allMusic.addAll(allMusicInput);
         final PartySyncManager mgr = getSharedManager(act);
+        if (mgr.isOnlineMode()) selectedTab = 1;
 
         ScrollView scroll = new ScrollView(act);
-        scroll.setBackgroundColor(Color.parseColor("#0D111C"));
+        scroll.setBackground(UiHelper.borderedRectPx(
+                act, UiHelper.BG_MODAL, UiHelper.blendColor(UiHelper.BORDER_SUBTLE, UiHelper.ACCENT, 0.35f), 1, 18));
 
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -67,78 +64,53 @@ public final class PartyShareDialogHelper {
         root.setPadding(pad, pad, pad, pad);
         scroll.addView(root);
 
-        // Header
+        // Friendly Colorful Header
+        LinearLayout hdrRow = new LinearLayout(act);
+        hdrRow.setOrientation(LinearLayout.HORIZONTAL);
+        hdrRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView icoBadge = new TextView(act);
+        icoBadge.setText("🎧");
+        icoBadge.setTextSize(19);
+        icoBadge.setGravity(Gravity.CENTER);
+        icoBadge.setBackground(UiHelper.makeGradientPill(
+                act, Color.parseColor("#EC4899"), Color.parseColor("#6366F1"),
+                Color.argb(120, 255, 255, 255), 12));
+        LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(dp(act, 38), dp(act, 38));
+        ibLp.rightMargin = dp(act, 10);
+        icoBadge.setLayoutParams(ibLp);
+        hdrRow.addView(icoBadge);
+
+        LinearLayout hdrCol = new LinearLayout(act);
+        hdrCol.setOrientation(LinearLayout.VERTICAL);
         TextView titleTv = new TextView(act);
-        titleTv.setText("📡 iPlay Music Share & Multi-Phone Sync");
-        titleTv.setTextColor(Color.WHITE);
+        titleTv.setText("Share Music Together");
+        titleTv.setTextColor(UiHelper.TEXT_PRIMARY);
         titleTv.setTextSize(17);
-        titleTv.setTypeface(null, android.graphics.Typeface.BOLD);
-        root.addView(titleTv);
+        titleTv.setTypeface(null, Typeface.BOLD);
+        hdrCol.addView(titleTv);
 
         final TextView nowPlayingTv = new TextView(act);
-        nowPlayingTv.setTextColor(Color.parseColor("#93C5FD"));
-        nowPlayingTv.setTextSize(12);
-        nowPlayingTv.setPadding(0, dp(act, 4), 0, dp(act, 8));
-        root.addView(nowPlayingTv);
+        nowPlayingTv.setTextColor(UiHelper.ACCENT);
+        nowPlayingTv.setTextSize(11.5f);
+        nowPlayingTv.setSingleLine(true);
+        hdrCol.addView(nowPlayingTv);
+        hdrRow.addView(hdrCol);
+        root.addView(hdrRow);
 
-        // Status banner
+        // Live Status Card
         final TextView statusTv = new TextView(act);
         statusTv.setTextColor(Color.parseColor("#6EE7B7"));
         statusTv.setTextSize(12);
         statusTv.setPadding(dp(act, 12), dp(act, 10), dp(act, 12), dp(act, 10));
-        GradientDrawable statusBg = new GradientDrawable();
-        statusBg.setColor(Color.parseColor("#162336"));
-        statusBg.setCornerRadius(dp(act, 10));
-        statusBg.setStroke(dp(act, 1), Color.parseColor("#334155"));
-        statusTv.setBackground(statusBg);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        stLp.topMargin = dp(act, 10);
+        statusTv.setLayoutParams(stLp);
+        statusTv.setBackground(UiHelper.borderedRectPx(
+                act, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 12));
         root.addView(statusTv);
 
-        // Live Host Mode Selection Box (Always mirrors playing song automatically!)
-        LinearLayout hostBox = new LinearLayout(act);
-        hostBox.setOrientation(LinearLayout.VERTICAL);
-        hostBox.setPadding(dp(act, 12), dp(act, 10), dp(act, 12), dp(act, 10));
-        LinearLayout.LayoutParams hostBoxLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        hostBoxLp.topMargin = dp(act, 10);
-        hostBox.setLayoutParams(hostBoxLp);
-        GradientDrawable hostBoxBg = new GradientDrawable();
-        hostBoxBg.setColor(Color.parseColor("#131C2E"));
-        hostBoxBg.setCornerRadius(dp(act, 12));
-        hostBoxBg.setStroke(dp(act, 1), Color.parseColor("#2563EB"));
-        hostBox.setBackground(hostBoxBg);
-        root.addView(hostBox);
-
-        TextView hostHdr = new TextView(act);
-        hostHdr.setText("🎙 Host Controls (Playing Music Auto-Sync)");
-        hostHdr.setTextColor(Color.parseColor("#E2E8F0"));
-        hostHdr.setTextSize(13);
-        hostHdr.setTypeface(null, android.graphics.Typeface.BOLD);
-        hostBox.addView(hostHdr);
-
-        LinearLayout chkRow = new LinearLayout(act);
-        chkRow.setOrientation(LinearLayout.HORIZONTAL);
-        chkRow.setPadding(0, dp(act, 6), 0, dp(act, 6));
-        final CheckBox chkWifi = new CheckBox(act);
-        chkWifi.setText("Wi-Fi / Hotspot");
-        chkWifi.setTextColor(Color.WHITE);
-        chkWifi.setTextSize(12);
-        chkWifi.setChecked(true);
-        final CheckBox chkBt = new CheckBox(act);
-        chkBt.setText("Bluetooth iPlay Sync");
-        chkBt.setTextColor(Color.WHITE);
-        chkBt.setTextSize(12);
-        chkBt.setChecked(true);
-        LinearLayout.LayoutParams cwLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        chkRow.addView(chkWifi, cwLp);
-        chkRow.addView(chkBt, cwLp);
-        hostBox.addView(chkRow);
-
-        final Button startCurrentBtn = makeBtn(act, "📡 Start Wi-Fi Share (Auto-Sync Any Music)", "#2563EB");
-        final Button pickSongBtn = makeBtn(act, "🎵 Pick Any Song to Play & Share", "#334155");
-        hostBox.addView(startCurrentBtn);
-        hostBox.addView(pickSongBtn);
-
-        // If opened from Settings with empty song list, load device music asynchronously so Pick Any Song works everywhere!
+        // Load library songs in background if opened from Settings with null/empty list
         if (allMusic.isEmpty()) {
             new Thread(new Runnable() {
                 @Override public void run() {
@@ -152,180 +124,200 @@ public final class PartyShareDialogHelper {
             }).start();
         }
 
-        // Host live playback controls
-        final LinearLayout hostCtrlRow = new LinearLayout(act);
-        hostCtrlRow.setOrientation(LinearLayout.HORIZONTAL);
-        hostCtrlRow.setPadding(0, dp(act, 6), 0, 0);
-        Button prevBtn = makeBtn(act, "⏮ Prev", "#1E293B");
-        final Button playPauseBtn = makeBtn(act, "⏯ Play / Pause", "#0D9488");
-        Button nextBtn = makeBtn(act, "⏭ Next", "#1E293B");
-        LinearLayout.LayoutParams ctrlLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        ctrlLp.setMargins(dp(act, 2), 0, dp(act, 2), 0);
-        hostCtrlRow.addView(prevBtn, ctrlLp);
-        hostCtrlRow.addView(playPauseBtn, ctrlLp);
-        hostCtrlRow.addView(nextBtn, ctrlLp);
-        hostBox.addView(hostCtrlRow);
-
-        // Two clean mode tabs: [ Wi-Fi / Hotspot ]  [ Bluetooth Sync ]
+        // Mode Switcher Pills: [ 📶 Offline Wi-Fi / Browser ]  [ 🌐 Online Party Code ]
         LinearLayout tabRow = new LinearLayout(act);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams tabRowLp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        tabRowLp.topMargin = dp(act, 12);
-        tabRow.setLayoutParams(tabRowLp);
-        final Button tabWifiBtn = makeBtn(act, "📶 Wi-Fi / Hotspot", "#1D4ED8");
-        final Button tabBtBtn = makeBtn(act, "🔵 Bluetooth Sync", "#1E293B");
+        trLp.topMargin = dp(act, 10);
+        tabRow.setLayoutParams(trLp);
+
+        final Button tabWifiBtn = makeGradBtn(act, "📶 Offline Wi-Fi", "#0284C7", "#2563EB");
+        final Button tabOnlineBtn = makeGradBtn(act, "🌐 Online Room", "#1E293B", "#1E293B");
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         tLp.setMargins(dp(act, 3), 0, dp(act, 3), 0);
         tabRow.addView(tabWifiBtn, tLp);
-        tabRow.addView(tabBtBtn, tLp);
+        tabRow.addView(tabOnlineBtn, tLp);
         root.addView(tabRow);
 
-        // Tab 0 Panel: Wi-Fi / Hotspot
+        // ---------------------------------------------------------------------
+        // PANEL 0: Offline Wi-Fi / Hotspot + Built-in Browser Sync Player
+        // ---------------------------------------------------------------------
         final LinearLayout wifiPanel = new LinearLayout(act);
         wifiPanel.setOrientation(LinearLayout.VERTICAL);
         wifiPanel.setPadding(0, dp(act, 8), 0, 0);
         root.addView(wifiPanel);
 
         TextView wifiTip = new TextView(act);
-        wifiTip.setText("1) Host phone par Hotspot ya Wi-Fi ON karein aur upar 'Start Wi-Fi Share' dabayein.\n2) Friend phone par iPlay kholein — bina internet ke auto-discover hokar same gana sath bajega!");
-        wifiTip.setTextColor(Color.parseColor("#94A3B8"));
+        wifiTip.setText("• Same Wi-Fi ya Hotspot connect karke niche 'Share Playing Song' dabayein.\n• Friend phone iPlay app ya Chrome Browser se link kholke sun sakta hai (Bina Internet!).");
+        wifiTip.setTextColor(UiHelper.TEXT_SECONDARY);
         wifiTip.setTextSize(11);
         wifiTip.setPadding(0, 0, 0, dp(act, 8));
         wifiPanel.addView(wifiTip);
 
-        LinearLayout wifiBtnRow = new LinearLayout(act);
-        wifiBtnRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button scanBtn = makeBtn(act, "🔍 Scan Wi-Fi Hosts", "#1D4ED8");
-        Button wifiSettingsBtn = makeBtn(act, "📶 Wi-Fi / Hotspot", "#0F766E");
-        wifiBtnRow.addView(scanBtn, ctrlLp);
-        wifiBtnRow.addView(wifiSettingsBtn, ctrlLp);
-        wifiPanel.addView(wifiBtnRow);
+        final Button startWifiBtn = makeGradBtn(act, "📡 Share Playing Song on Wi-Fi", "#0EA5E9", "#6366F1");
+        wifiPanel.addView(startWifiBtn);
+
+        final LinearLayout wifiShareInviteRow = new LinearLayout(act);
+        wifiShareInviteRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button shareWifiLinkBtn = makeGradBtn(act, "📤 Share Browser Link", "#059669", "#10B981");
+        Button copyWifiLinkBtn = makeGradBtn(act, "📋 Copy Link", "#334155", "#1E293B");
+        LinearLayout.LayoutParams halfLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        halfLp.setMargins(dp(act, 3), dp(act, 4), dp(act, 3), 0);
+        wifiShareInviteRow.addView(shareWifiLinkBtn, halfLp);
+        wifiShareInviteRow.addView(copyWifiLinkBtn, halfLp);
+        wifiShareInviteRow.setVisibility(View.GONE);
+        wifiPanel.addView(wifiShareInviteRow);
+
+        LinearLayout wifiUtilRow = new LinearLayout(act);
+        wifiUtilRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button pickWifiSongBtn = makeGradBtn(act, "🎵 Pick Song", "#334155", "#1E293B");
+        Button scanWifiBtn = makeGradBtn(act, "🔍 Scan Hosts", "#1D4ED8", "#2563EB");
+        Button hotspotSettingsBtn = makeGradBtn(act, "📶 Hotspot/Wi-Fi", "#0F766E", "#0D9488");
+        LinearLayout.LayoutParams thirdLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        thirdLp.setMargins(dp(act, 2), dp(act, 6), dp(act, 2), 0);
+        wifiUtilRow.addView(pickWifiSongBtn, thirdLp);
+        wifiUtilRow.addView(scanWifiBtn, thirdLp);
+        wifiUtilRow.addView(hotspotSettingsBtn, thirdLp);
+        wifiPanel.addView(wifiUtilRow);
+
+        TextView discHdr = new TextView(act);
+        discHdr.setText("Nearby Wi-Fi / Hotspot Hosts (Tap to Join):");
+        discHdr.setTextColor(UiHelper.TEXT_PRIMARY);
+        discHdr.setTextSize(12);
+        discHdr.setTypeface(null, Typeface.BOLD);
+        discHdr.setPadding(0, dp(act, 10), 0, dp(act, 4));
+        wifiPanel.addView(discHdr);
 
         final LinearLayout discoveredContainer = new LinearLayout(act);
         discoveredContainer.setOrientation(LinearLayout.VERTICAL);
-        discoveredContainer.setPadding(0, dp(act, 6), 0, dp(act, 6));
         wifiPanel.addView(discoveredContainer);
 
         LinearLayout manualRow = new LinearLayout(act);
         manualRow.setOrientation(LinearLayout.HORIZONTAL);
         manualRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams mrLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        mrLp.topMargin = dp(act, 6);
+        manualRow.setLayoutParams(mrLp);
+
         final EditText ipInput = new EditText(act);
-        ipInput.setHint("Host IP (e.g. 192.168.43.1)");
-        ipInput.setTextColor(Color.WHITE);
-        ipInput.setHintTextColor(Color.parseColor("#64748B"));
-        ipInput.setInputType(InputType.TYPE_CLASS_TEXT);
-        ipInput.setBackgroundColor(Color.parseColor("#182235"));
+        ipInput.setHint("Paste IP or http://192.168.43.1:18765");
+        ipInput.setTextColor(UiHelper.TEXT_PRIMARY);
+        ipInput.setHintTextColor(UiHelper.TEXT_SECONDARY);
+        ipInput.setTextSize(12);
+        ipInput.setSingleLine(true);
+        ipInput.setBackground(UiHelper.borderedRectPx(act, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 9));
         ipInput.setPadding(dp(act, 10), dp(act, 8), dp(act, 10), dp(act, 8));
         LinearLayout.LayoutParams ipLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        ipLp.rightMargin = dp(act, 8);
+        ipLp.rightMargin = dp(act, 6);
         manualRow.addView(ipInput, ipLp);
-        Button manualJoinBtn = makeBtn(act, "Join IP", "#059669");
+
+        Button manualJoinBtn = makeGradBtn(act, "Join", "#059669", "#10B981");
         manualRow.addView(manualJoinBtn);
         wifiPanel.addView(manualRow);
 
-        // Tab 1 Panel: Bluetooth Multi-Phone iPlay Sync
-        final LinearLayout btPanel = new LinearLayout(act);
-        btPanel.setOrientation(LinearLayout.VERTICAL);
-        btPanel.setPadding(0, dp(act, 8), 0, 0);
-        root.addView(btPanel);
+        // ---------------------------------------------------------------------
+        // PANEL 1: Online 6-Digit Party Room (Internet Sync Anywhere!)
+        // ---------------------------------------------------------------------
+        final LinearLayout onlinePanel = new LinearLayout(act);
+        onlinePanel.setOrientation(LinearLayout.VERTICAL);
+        onlinePanel.setPadding(0, dp(act, 8), 0, 0);
+        root.addView(onlinePanel);
 
-        TextView btNote = new TextView(act);
-        btNote.setText("• Pure Bluetooth Sync (Bina Wi-Fi / Hotspot): Host ek baar 'Share Playing Song' ON kare, aur Guest phone niche Paired iPlay Phone par tap kare.\n• Bluetooth piconet me ek saath 4-6 phones par same song sync hokar bajega.");
-        btNote.setTextColor(Color.parseColor("#94A3B8"));
-        btNote.setTextSize(11);
-        btNote.setPadding(0, 0, 0, dp(act, 8));
-        btPanel.addView(btNote);
+        TextView onlineTip = new TextView(act);
+        onlineTip.setText("• Bina same Wi-Fi ke duniya mein kahin bhi friends ke saath music share karein!\n• Host 6-Digit Room Code banata hai -> Friend Code dalkar Live Sync me sunta hai.");
+        onlineTip.setTextColor(UiHelper.TEXT_SECONDARY);
+        onlineTip.setTextSize(11);
+        onlineTip.setPadding(0, 0, 0, dp(act, 8));
+        onlinePanel.addView(onlineTip);
 
-        final Button btPermBtn = makeBtn(act, "🔓 Grant Bluetooth Permission", "#D97706");
-        btPanel.addView(btPermBtn);
+        final Button startOnlineBtn = makeGradBtn(act, "🌐 Start Online Music Room (6-Digit Code)", "#7C3AED", "#EC4899");
+        final Button pickOnlineSongBtn = makeGradBtn(act, "🎵 Pick Song for Online Room", "#334155", "#1E293B");
+        onlinePanel.addView(startOnlineBtn);
+        onlinePanel.addView(pickOnlineSongBtn);
 
-        LinearLayout btToolsRow = new LinearLayout(act);
-        btToolsRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button btDiscoverBtn = makeBtn(act, "👁 Visible 2m", "#0E7490");
-        Button btPairSettingsBtn = makeBtn(act, "⚙ Pair Phone", "#334155");
-        Button btSendFileBtn = makeBtn(act, "📤 Send File", "#7C3AED");
-        btToolsRow.addView(btDiscoverBtn, ctrlLp);
-        btToolsRow.addView(btPairSettingsBtn, ctrlLp);
-        btToolsRow.addView(btSendFileBtn, ctrlLp);
-        btPanel.addView(btToolsRow);
+        final TextView roomCodeBanner = new TextView(act);
+        roomCodeBanner.setTextColor(Color.WHITE);
+        roomCodeBanner.setTextSize(18);
+        roomCodeBanner.setTypeface(null, Typeface.BOLD);
+        roomCodeBanner.setGravity(Gravity.CENTER);
+        roomCodeBanner.setPadding(dp(act, 12), dp(act, 12), dp(act, 12), dp(act, 12));
+        LinearLayout.LayoutParams rcbLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rcbLp.topMargin = dp(act, 8);
+        roomCodeBanner.setLayoutParams(rcbLp);
+        roomCodeBanner.setBackground(UiHelper.makeGradientCard(
+                act, Color.parseColor("#312E81"), Color.parseColor("#4C1D95"),
+                Color.parseColor("#A78BFA"), 1, 14));
+        roomCodeBanner.setVisibility(View.GONE);
+        onlinePanel.addView(roomCodeBanner);
 
-        TextView pairedHdr = new TextView(act);
-        pairedHdr.setText("📱 Paired Bluetooth Phones (Tap to Join Host iPlay):");
-        pairedHdr.setTextColor(Color.parseColor("#CBD5E1"));
-        pairedHdr.setTextSize(12);
-        pairedHdr.setTypeface(null, android.graphics.Typeface.BOLD);
-        pairedHdr.setPadding(0, dp(act, 10), 0, dp(act, 4));
-        btPanel.addView(pairedHdr);
+        final LinearLayout onlineInviteRow = new LinearLayout(act);
+        onlineInviteRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button shareOnlineCodeBtn = makeGradBtn(act, "📤 Share Room Code", "#059669", "#10B981");
+        Button copyOnlineCodeBtn = makeGradBtn(act, "📋 Copy Code", "#334155", "#1E293B");
+        onlineInviteRow.addView(shareOnlineCodeBtn, halfLp);
+        onlineInviteRow.addView(copyOnlineCodeBtn, halfLp);
+        onlineInviteRow.setVisibility(View.GONE);
+        onlinePanel.addView(onlineInviteRow);
 
-        final LinearLayout pairedBtContainer = new LinearLayout(act);
-        pairedBtContainer.setOrientation(LinearLayout.VERTICAL);
-        btPanel.addView(pairedBtContainer);
+        TextView joinOnlineHdr = new TextView(act);
+        joinOnlineHdr.setText("Friend Ka 6-Digit Room Code Daalein:");
+        joinOnlineHdr.setTextColor(UiHelper.TEXT_PRIMARY);
+        joinOnlineHdr.setTextSize(12);
+        joinOnlineHdr.setTypeface(null, Typeface.BOLD);
+        joinOnlineHdr.setPadding(0, dp(act, 12), 0, dp(act, 4));
+        onlinePanel.addView(joinOnlineHdr);
 
-        // Stop button + Log
-        final Button stopBtn = makeBtn(act, "⏹ Stop Sync Sharing / Disconnect", "#DC2626");
+        LinearLayout joinOnlineRow = new LinearLayout(act);
+        joinOnlineRow.setOrientation(LinearLayout.HORIZONTAL);
+        joinOnlineRow.setGravity(Gravity.CENTER_VERTICAL);
+        final EditText roomInput = new EditText(act);
+        roomInput.setHint("e.g. 482915");
+        roomInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        roomInput.setTextColor(UiHelper.TEXT_PRIMARY);
+        roomInput.setHintTextColor(UiHelper.TEXT_SECONDARY);
+        roomInput.setTextSize(14);
+        roomInput.setSingleLine(true);
+        roomInput.setBackground(UiHelper.borderedRectPx(act, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 10));
+        roomInput.setPadding(dp(act, 12), dp(act, 9), dp(act, 12), dp(act, 9));
+        joinOnlineRow.addView(roomInput, ipLp);
+        Button joinOnlineBtn = makeGradBtn(act, "▶ Join Room", "#059669", "#10B981");
+        joinOnlineRow.addView(joinOnlineBtn);
+        onlinePanel.addView(joinOnlineRow);
+
+        // ---------------------------------------------------------------------
+        // SHARED HOST CONTROLS & STOP BUTTON
+        // ---------------------------------------------------------------------
+        final LinearLayout hostCtrlRow = new LinearLayout(act);
+        hostCtrlRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams hcrLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hcrLp.topMargin = dp(act, 10);
+        hostCtrlRow.setLayoutParams(hcrLp);
+        Button prevBtn = makeGradBtn(act, "⏮ Prev", "#1E293B", "#334155");
+        final Button playPauseBtn = makeGradBtn(act, "⏯ Pause All", "#0D9488", "#0EA5E9");
+        Button nextBtn = makeGradBtn(act, "⏭ Next", "#1E293B", "#334155");
+        LinearLayout.LayoutParams ctrlLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        ctrlLp.setMargins(dp(act, 2), 0, dp(act, 2), 0);
+        hostCtrlRow.addView(prevBtn, ctrlLp);
+        hostCtrlRow.addView(playPauseBtn, ctrlLp);
+        hostCtrlRow.addView(nextBtn, ctrlLp);
+        root.addView(hostCtrlRow);
+
+        final Button stopBtn = makeGradBtn(act, "⏹ Stop Sharing / Disconnect", "#DC2626", "#991B1B");
         LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        stopLp.topMargin = dp(act, 12);
+        stopLp.topMargin = dp(act, 10);
         stopBtn.setLayoutParams(stopLp);
         root.addView(stopBtn);
 
         final TextView logTv = new TextView(act);
-        logTv.setTextColor(Color.parseColor("#94A3B8"));
+        logTv.setTextColor(UiHelper.TEXT_SECONDARY);
         logTv.setTextSize(11);
         logTv.setPadding(0, dp(act, 8), 0, 0);
         root.addView(logTv);
-
-        final Runnable refreshTabVisibility = new Runnable() {
-            @Override
-            public void run() {
-                wifiPanel.setVisibility(selectedTab == 0 ? View.VISIBLE : View.GONE);
-                btPanel.setVisibility(selectedTab == 1 ? View.VISIBLE : View.GONE);
-                styleBtn(tabWifiBtn, selectedTab == 0 ? "#1D4ED8" : "#1E293B");
-                styleBtn(tabBtBtn, selectedTab == 1 ? "#1D4ED8" : "#1E293B");
-                boolean btPermOk = mgr.hasBtConnectPermission() && mgr.hasBtScanPermission();
-                btPermBtn.setVisibility(btPermOk ? View.GONE : View.VISIBLE);
-            }
-        };
-
-        final Runnable refreshPairedList = new Runnable() {
-            @Override
-            public void run() {
-                pairedBtContainer.removeAllViews();
-                if (!mgr.hasBtConnectPermission()) {
-                    TextView tv = new TextView(act);
-                    tv.setText("Upar 'Grant Bluetooth Permission' dabayein.");
-                    tv.setTextColor(Color.parseColor("#FBBF24"));
-                    tv.setTextSize(11);
-                    pairedBtContainer.addView(tv);
-                    return;
-                }
-                List<BluetoothDevice> devs = mgr.getPairedBluetoothPhones();
-                if (devs.isEmpty()) {
-                    TextView tv = new TextView(act);
-                    tv.setText("Koi paired Bluetooth phone nahi mila. 'Pair Phone' se pair karein.");
-                    tv.setTextColor(Color.parseColor("#94A3B8"));
-                    tv.setTextSize(11);
-                    pairedBtContainer.addView(tv);
-                    return;
-                }
-                for (final BluetoothDevice dev : devs) {
-                    String n = "Bluetooth Device";
-                    String addr = dev.getAddress();
-                    try {
-                        String rn = dev.getName();
-                        if (rn != null && !rn.isEmpty()) n = rn;
-                    } catch (SecurityException ignored) {}
-                    Button joinBtBtn = makeBtn(act, "🔵 Sync Join: " + n + " (" + addr + ")", "#1E3A5F");
-                    joinBtBtn.setOnClickListener(new View.OnClickListener() {
-                        @Override public void onClick(View v) {
-                            mgr.joinBluetoothHost(dev);
-                        }
-                    });
-                    pairedBtContainer.addView(joinBtBtn);
-                }
-            }
-        };
 
         final Runnable refreshState = new Runnable() {
             @Override
@@ -334,28 +326,34 @@ public final class PartyShareDialogHelper {
                 boolean hasServiceSong = svc != null && svc.hasQueue();
                 boolean hasPlayerSong = allMusicInput != null && !allMusicInput.isEmpty() && activeIdxHint >= 0;
                 if (hasServiceSong) {
-                    nowPlayingTv.setText("▶ Now Playing: " + svc.getCurrentTitle()
-                            + (svc.isPlaying() ? " (Playing)" : " (Paused)"));
-                    startCurrentBtn.setText("📡 Share Now: " + svc.getCurrentTitle());
+                    nowPlayingTv.setText("▶ Now Playing: " + svc.getCurrentTitle());
                 } else if (hasPlayerSong) {
                     int idx = Math.max(0, Math.min(allMusicInput.size() - 1, activeIdxHint));
                     String t = allMusicInput.get(idx).title != null ? allMusicInput.get(idx).title : "Playing Track";
                     nowPlayingTv.setText("▶ Active in Player: " + t);
-                    startCurrentBtn.setText("📡 Share Now: " + t);
                 } else {
-                    nowPlayingTv.setText("🎵 Tap button below -> fir koi bhi gana bajao, sab phones par share hoga!");
-                    startCurrentBtn.setText("📡 Start Wi-Fi Share (Auto-Sync Any Song)");
+                    nowPlayingTv.setText("Play any song in iPlay -> auto-syncs live!");
                 }
-                startCurrentBtn.setVisibility(View.VISIBLE);
 
-                statusTv.setText("Status: " + mgr.getStatusText()
-                        + (mgr.isHost() ? "\nMy Wi-Fi IP: " + mgr.getLocalIpAddress()
-                        + "  |  Connected: " + mgr.getTotalConnectedGuests() : ""));
+                statusTv.setText(mgr.getStatusText());
+                wifiPanel.setVisibility(selectedTab == 0 ? View.VISIBLE : View.GONE);
+                onlinePanel.setVisibility(selectedTab == 1 ? View.VISIBLE : View.GONE);
+                styleGradBtn(tabWifiBtn, selectedTab == 0 ? "#0284C7" : "#1E293B", selectedTab == 0 ? "#6366F1" : "#1E293B");
+                styleGradBtn(tabOnlineBtn, selectedTab == 1 ? "#7C3AED" : "#1E293B", selectedTab == 1 ? "#EC4899" : "#1E293B");
+
+                boolean showWifiShareRow = mgr.isHost() && !mgr.isOnlineMode() && !mgr.getLocalIpAddress().isEmpty();
+                wifiShareInviteRow.setVisibility(showWifiShareRow ? View.VISIBLE : View.GONE);
+
+                boolean showOnlineRoom = mgr.isHost() && mgr.isOnlineMode() && !mgr.getOnlineRoomCode().isEmpty();
+                roomCodeBanner.setVisibility(showOnlineRoom ? View.VISIBLE : View.GONE);
+                onlineInviteRow.setVisibility(showOnlineRoom ? View.VISIBLE : View.GONE);
+                if (showOnlineRoom) {
+                    roomCodeBanner.setText("ROOM CODE:  " + mgr.getOnlineRoomCode());
+                }
+
                 hostCtrlRow.setVisibility(mgr.isHost() ? View.VISIBLE : View.GONE);
                 stopBtn.setVisibility((mgr.isHost() || mgr.isGuest()) ? View.VISIBLE : View.GONE);
                 playPauseBtn.setText(mgr.isHostPlayingNow() ? "⏸ Pause All" : "▶ Play All");
-                refreshTabVisibility.run();
-                if (selectedTab == 1) refreshPairedList.run();
             }
         };
         refreshState.run();
@@ -370,14 +368,17 @@ public final class PartyShareDialogHelper {
                 discoveredContainer.removeAllViews();
                 if (hosts.isEmpty()) {
                     TextView tv = new TextView(act);
-                    tv.setText("Abhi koi Wi-Fi/Hotspot Host nahi mila...");
-                    tv.setTextColor(Color.parseColor("#94A3B8"));
+                    String ip = mgr.getLocalIpAddress();
+                    tv.setText(ip.isEmpty()
+                            ? "Wi-Fi / Hotspot OFF hai. Offline ke liye Wi-Fi/Hotspot ON karein, ya upar 'Online Room' use karein!"
+                            : "Abhi nearby Wi-Fi/Hotspot Host scan ho raha hai…");
+                    tv.setTextColor(UiHelper.TEXT_SECONDARY);
                     tv.setTextSize(11);
                     discoveredContainer.addView(tv);
                     return;
                 }
                 for (final PartySyncManager.DiscoveredHost h : hosts) {
-                    Button joinB = makeBtn(act, "▶ Join Wi-Fi: " + h.hostName + " • " + h.trackTitle + " (" + h.ip + ")", "#059669");
+                    Button joinB = makeGradBtn(act, "▶ Join Wi-Fi: " + h.hostName + " • " + h.trackTitle, "#059669", "#10B981");
                     joinB.setOnClickListener(new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             mgr.joinHost(h.ip, h.port);
@@ -395,40 +396,94 @@ public final class PartyShareDialogHelper {
         tabWifiBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 selectedTab = 0;
+                if (!mgr.isHost() && !mgr.isGuest()) mgr.startDiscovery();
                 refreshState.run();
             }
         });
-        tabBtBtn.setOnClickListener(new View.OnClickListener() {
+        tabOnlineBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 selectedTab = 1;
                 refreshState.run();
             }
         });
 
-        startCurrentBtn.setOnClickListener(new View.OnClickListener() {
+        startWifiBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                boolean useWifi = chkWifi.isChecked();
-                boolean useBt = chkBt.isChecked();
-                if (!useWifi && !useBt) {
-                    Toast.makeText(act, "Kam se kam Wi-Fi ya Bluetooth check karein", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                if (useBt && !mgr.hasBtConnectPermission()) {
-                    requestBluetoothPermissions(act);
-                    Toast.makeText(act, "Bluetooth permission allow karke dobara tap karein", Toast.LENGTH_SHORT).show();
-                }
-                mgr.startHostReadyOrCurrent(useWifi, useBt, allMusicInput, activeIdxHint);
+                mgr.startWifiHost(allMusicInput, activeIdxHint);
                 refreshState.run();
             }
         });
-
-        pickSongBtn.setOnClickListener(new View.OnClickListener() {
+        pickWifiSongBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (allMusic.isEmpty()) {
-                    Toast.makeText(act, "Device par koi music files nahi mili", Toast.LENGTH_SHORT).show();
+                showSongPickerForHost(act, mgr, allMusic, false);
+            }
+        });
+        scanWifiBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                mgr.startDiscovery();
+                logTv.setText("🔍 Scanning Wi-Fi & Hotspot LAN...");
+            }
+        });
+        hotspotSettingsBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { act.startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS)); }
+                catch (Throwable t) { try { act.startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); } catch (Throwable ignored) {} }
+            }
+        });
+        shareWifiLinkBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String url = mgr.getShareWebUrl();
+                if (url.isEmpty()) return;
+                shareTextIntent(act, "🎵 Join my iPlay Wi-Fi Music Party!\nOpen in Browser or iPlay app:\n" + url);
+            }
+        });
+        copyWifiLinkBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String url = mgr.getShareWebUrl();
+                if (!url.isEmpty()) copyToClipboard(act, "iPlay Wi-Fi Link", url);
+            }
+        });
+        manualJoinBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String ip = ipInput.getText().toString().trim();
+                if (ip.isEmpty()) ip = "192.168.43.1";
+                mgr.joinHost(ip, PartySyncManager.HTTP_PORT);
+            }
+        });
+
+        startOnlineBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                mgr.startOnlineHost(allMusicInput, activeIdxHint);
+                refreshState.run();
+            }
+        });
+        pickOnlineSongBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                showSongPickerForHost(act, mgr, allMusic, true);
+            }
+        });
+        shareOnlineCodeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String c = mgr.getOnlineRoomCode();
+                if (!c.isEmpty()) {
+                    shareTextIntent(act, "🌐 Join my iPlay Online Music Party!\nOpen iPlay → Music Share → Online Room and enter Code: " + c);
+                }
+            }
+        });
+        copyOnlineCodeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String c = mgr.getOnlineRoomCode();
+                if (!c.isEmpty()) copyToClipboard(act, "iPlay Room Code", c);
+            }
+        });
+        joinOnlineBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String c = roomInput.getText().toString().trim();
+                if (c.length() < 4) {
+                    Toast.makeText(act, "Friend ka 6-digit Room Code daalein", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                showSongPickerForHost(act, mgr, allMusic, chkWifi.isChecked(), chkBt.isChecked());
+                mgr.joinOnlineRoom(c);
             }
         });
 
@@ -441,77 +496,6 @@ public final class PartyShareDialogHelper {
         nextBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { mgr.nextHostTrack(); }
         });
-
-        scanBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                mgr.startDiscovery();
-                logTv.setText("🔍 Scanning Wi-Fi & Hotspot LAN subnet...");
-            }
-        });
-
-        wifiSettingsBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                try {
-                    act.startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS));
-                } catch (Throwable t) {
-                    try { act.startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); } catch (Throwable ignored) {}
-                }
-            }
-        });
-
-        manualJoinBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                String ip = ipInput.getText().toString().trim();
-                if (ip.isEmpty()) ip = "192.168.43.1";
-                mgr.joinHost(ip, PartySyncManager.HTTP_PORT);
-            }
-        });
-
-        btPermBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                requestBluetoothPermissions(act);
-            }
-        });
-
-        btDiscoverBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                try {
-                    if (!mgr.hasBtAdvertisePermission() || !mgr.hasBtConnectPermission()) {
-                        requestBluetoothPermissions(act);
-                        return;
-                    }
-                    Intent disc = new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
-                    disc.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120);
-                    act.startActivity(disc);
-                } catch (Throwable e) {
-                    Toast.makeText(act, "Bluetooth Discoverable error: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-                }
-            }
-        });
-
-        btPairSettingsBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                try {
-                    act.startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
-                } catch (Throwable ignored) {}
-            }
-        });
-
-        btSendFileBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                MusicPlaybackService svc = MusicPlaybackService.getInstance();
-                if (svc != null && svc.hasQueue()) {
-                    List<String> uris = svc.getQueueUris();
-                    int idx = svc.getCurrentIndex();
-                    if (idx >= 0 && idx < uris.size()) {
-                        sendFileViaSystemShare(act, Uri.parse(uris.get(idx)), svc.getCurrentTitle());
-                        return;
-                    }
-                }
-                if (!allMusic.isEmpty()) showSongPickerForBluetoothShare(act, allMusic);
-            }
-        });
-
         stopBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 mgr.stopAll();
@@ -519,14 +503,13 @@ public final class PartyShareDialogHelper {
             }
         });
 
-        // Auto-start discovery silently when opening dialog if not already hosting
         if (!mgr.isHost() && !mgr.isGuest()) {
             mgr.startDiscovery();
         }
 
         AlertDialog dlg = new AlertDialog.Builder(act)
                 .setView(scroll)
-                .setPositiveButton("Background / Close", new DialogInterface.OnClickListener() {
+                .setPositiveButton("Minimize (Keep Playing)", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         mgr.stopDiscovery();
                     }
@@ -539,26 +522,17 @@ public final class PartyShareDialogHelper {
             }
         });
         dlg.show();
-    }
-
-    private static void requestBluetoothPermissions(Activity act) {
-        if (Build.VERSION.SDK_INT >= 31) {
-            List<String> needed = new ArrayList<>();
-            if (act.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
-                needed.add(Manifest.permission.BLUETOOTH_CONNECT);
-            if (act.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED)
-                needed.add(Manifest.permission.BLUETOOTH_SCAN);
-            if (act.checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED)
-                needed.add(Manifest.permission.BLUETOOTH_ADVERTISE);
-            if (!needed.isEmpty()) {
-                act.requestPermissions(needed.toArray(new String[0]), 9401);
-            }
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
         }
     }
 
     private static void showSongPickerForHost(final Activity act, final PartySyncManager mgr,
-                                              final List<VideoItem> allMusic,
-                                              final boolean useWifi, final boolean useBt) {
+                                              final List<VideoItem> allMusic, final boolean onlineMode) {
+        if (allMusic.isEmpty()) {
+            Toast.makeText(act, "Loading music library… try again in 1s", Toast.LENGTH_SHORT).show();
+            return;
+        }
         int limit = Math.min(allMusic.size(), 80);
         String[] labels = new String[limit];
         for (int i = 0; i < limit; i++) {
@@ -567,55 +541,46 @@ public final class PartyShareDialogHelper {
                     + (it.artist != null && !it.artist.isEmpty() ? " — " + it.artist : "");
         }
         new AlertDialog.Builder(act)
-                .setTitle("Select Song to Host & Auto-Sync")
+                .setTitle("Pick Song to Play & Share")
                 .setItems(labels, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
-                        mgr.startHost(allMusic, which, useWifi, useBt);
+                        mgr.startHost(allMusic, which, onlineMode);
                     }
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private static void showSongPickerForBluetoothShare(final Activity act, final List<VideoItem> allMusic) {
-        int limit = Math.min(allMusic.size(), 80);
-        String[] labels = new String[limit];
-        for (int i = 0; i < limit; i++) {
-            VideoItem it = allMusic.get(i);
-            labels[i] = (it.title != null ? it.title : it.displayName);
-        }
-        new AlertDialog.Builder(act)
-                .setTitle("Send Offline Song File via Bluetooth")
-                .setItems(labels, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        VideoItem picked = allMusic.get(which);
-                        sendFileViaSystemShare(act, picked.getUri(), picked.title);
-                    }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    private static void sendFileViaSystemShare(Activity act, Uri uri, String title) {
+    private static void shareTextIntent(Activity act, String msg) {
         try {
-            Intent share = new Intent(Intent.ACTION_SEND);
-            share.setType("audio/*");
-            share.putExtra(Intent.EXTRA_STREAM, uri);
-            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            act.startActivity(Intent.createChooser(share, "Send via Bluetooth: " + (title != null ? title : "Song")));
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, msg);
+            act.startActivity(Intent.createChooser(send, "Share Music Invite"));
         } catch (Throwable e) {
             Toast.makeText(act, "Share failed: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
     }
 
-    private static Button makeBtn(Activity act, String text, String bgHex) {
+    private static void copyToClipboard(Activity act, String label, String text) {
+        try {
+            ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText(label, text));
+                Toast.makeText(act, "Copied: " + text, Toast.LENGTH_SHORT).show();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static Button makeGradBtn(Activity act, String text, String c1, String c2) {
         Button b = new Button(act);
         b.setText(text);
         b.setAllCaps(false);
         b.setTextColor(Color.WHITE);
         b.setTextSize(12);
-        b.setPadding(dp(act, 10), dp(act, 8), dp(act, 10), dp(act, 8));
-        styleBtn(b, bgHex);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setPadding(dp(act, 10), dp(act, 9), dp(act, 10), dp(act, 9));
+        styleGradBtn(b, c1, c2);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(act, 4);
@@ -623,14 +588,16 @@ public final class PartyShareDialogHelper {
         return b;
     }
 
-    private static void styleBtn(Button b, String bgHex) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(Color.parseColor(bgHex));
-        gd.setCornerRadius(dp(b.getContext(), 9));
+    private static void styleGradBtn(Button b, String c1, String c2) {
+        GradientDrawable gd = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{Color.parseColor(c1), Color.parseColor(c2)});
+        gd.setCornerRadius(dp(b.getContext(), 11));
+        gd.setStroke(dp(b.getContext(), 1), Color.argb(65, 255, 255, 255));
         b.setBackground(gd);
     }
 
-    private static int dp(android.content.Context ctx, int d) {
+    private static int dp(Context ctx, int d) {
         return Math.round(d * ctx.getResources().getDisplayMetrics().density);
     }
 }

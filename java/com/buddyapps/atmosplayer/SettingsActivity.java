@@ -133,10 +133,10 @@ public class SettingsActivity extends Activity {
     private void populateSettings() {
         contentList.removeAllViews();
 
-        // 0. Offline Multi-Phone Music Sharing (Right at top above Settings!)
-        addSectionHeader("Music Sharing (Offline Multi-Phone)");
-        addActionRow("📡 Music Sharing Studio (4-5+ Phones)",
-                "Host or Join synchronized offline music across multiple phones + Bluetooth Share",
+        // 0. Friendly Music Sharing (Wi-Fi / Hotspot / Online Room)
+        addSectionHeader("Music Sharing (Wi-Fi + Online Room)");
+        addActionRow("🎧 Music Sharing Studio",
+                "Offline Wi-Fi / Browser Link + 🌐 Online 6-Digit Room Sync (No Bluetooth Needed)",
                 new Runnable() {
                     @Override public void run() {
                         PartyShareDialogHelper.showDialog(SettingsActivity.this, null);
@@ -953,8 +953,44 @@ public class SettingsActivity extends Activity {
     private interface SwitchCb { void onToggle(boolean on); }
     private interface ChoiceCb { void onPicked(int idx, String val); }
 
+    private void addRowColorBadge(LinearLayout card, String title) {
+        String lo = title != null ? title.toLowerCase() : "";
+        String sym = "⚙";
+        String c1 = "#38BDF8", c2 = "#2563EB";
+        if (lo.contains("music shar")) { sym = "🎧"; c1 = "#EC4899"; c2 = "#8B5CF6"; }
+        else if (lo.contains("theme")) { sym = "🎨"; c1 = "#F59E0B"; c2 = "#EC4899"; }
+        else if (lo.contains("clock") || lo.contains("battery")) { sym = "🕒"; c1 = "#06B6D4"; c2 = "#3B82F6"; }
+        else if (lo.contains("rotat") || lo.contains("aspect") || lo.contains("pip") || lo.contains("speed")) { sym = "🎬"; c1 = "#0EA5E9"; c2 = "#6366F1"; }
+        else if (lo.contains("resume") || lo.contains("auto-play")) { sym = "▶"; c1 = "#10B981"; c2 = "#059669"; }
+        else if (lo.contains("dolby") || lo.contains("atmos") || lo.contains("binaural") || lo.contains("speaker") || lo.contains("virtual") || lo.contains("mbc")) { sym = "🔊"; c1 = "#8B5CF6"; c2 = "#06B6D4"; }
+        else if (lo.contains("bluetooth") || lo.contains("background") || lo.contains("repeat") || lo.contains("audio")) { sym = "♫"; c1 = "#D946EF"; c2 = "#6366F1"; }
+        else if (lo.contains("iptv")) { sym = "📺"; c1 = "#EF4444"; c2 = "#F97316"; }
+        else if (lo.contains("private") || lo.contains("pin")) { sym = "🔒"; c1 = "#7C3AED"; c2 = "#4F46E5"; }
+        else if (lo.contains("update") || lo.contains("github")) { sym = "🚀"; c1 = "#10B981"; c2 = "#0EA5E9"; }
+        else if (lo.contains("delete")) { sym = "🗑"; c1 = "#EF4444"; c2 = "#DC2626"; }
+        else if (lo.contains("zero")) { sym = "🔋"; c1 = "#22C55E"; c2 = "#0D9488"; }
+        else if (lo.contains("short") || lo.contains("subtitle")) { sym = "💬"; c1 = "#FBBF24"; c2 = "#EA580C"; }
+
+        TextView badge = new TextView(this);
+        badge.setText(sym);
+        badge.setTextSize(15);
+        badge.setTextColor(android.graphics.Color.WHITE);
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(UiHelper.makeGradientPill(
+                this,
+                android.graphics.Color.parseColor(c1),
+                android.graphics.Color.parseColor(c2),
+                UiHelper.withAlpha(android.graphics.Color.WHITE, 95), 11));
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                UiHelper.dp(this, 36), UiHelper.dp(this, 36));
+        bLp.rightMargin = UiHelper.dp(this, 12);
+        badge.setLayoutParams(bLp);
+        card.addView(badge);
+    }
+
     private void addSwitchRow(String title, String sub, boolean checked, final SwitchCb cb) {
         LinearLayout card = makeRowCard();
+        addRowColorBadge(card, title);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -989,6 +1025,7 @@ public class SettingsActivity extends Activity {
 
     private void addChoiceRow(final String title, String currentVal, final String[] options, final ChoiceCb cb) {
         LinearLayout card = makeRowCard();
+        addRowColorBadge(card, title);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1033,6 +1070,7 @@ public class SettingsActivity extends Activity {
 
     private void addActionRow(String title, String sub, final Runnable action) {
         LinearLayout card = makeRowCard();
+        addRowColorBadge(card, title);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

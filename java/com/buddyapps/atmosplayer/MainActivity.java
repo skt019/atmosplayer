@@ -222,9 +222,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Offline Wi-Fi / Hotspot Music Share Overhaul: Fixed NetworkOnMainThread UDP beacon bug, SO_REUSEADDR bind order, real Android 10-15 IP/Hotspot gateway detection & added 24-thread LAN /24 HTTP auto-discovery.",
-                "• Glitch-Free Auto-Share & Local-Cached Sync: Works automatically from both Music Player & PlayerActivity (even with Background Play off), detects same-index song changes via trackKey, and caches Wi-Fi tracks locally for crisp multi-phone sync.",
-                "• Instant-Start IPTV HLS + 1,278 Live Channels: Includes Sony HD, Sony Max, Sony KAL, Star Plus, Zee & Hindi Movies + 13 Spotlight Pro Themes."
+                "• Friendly Music Share (Offline Wi-Fi + Browser Link + 🌐 Online Room): Removed Bluetooth share clutter, fixed cellular v4-ccmni1 IP bug, added built-in Chrome/Safari Web Sync Player (GET /), AND Online 6-Digit Room Code sharing that works anywhere over 4G/5G Mobile Data or Wi-Fi!",
+                "• Colourful Gradient Icons Everywhere: All 6 bottom dock icons (Recent, Folders, Music, Playlists, IPTV, All), player action icons, top bar pills, folder icons & every Settings row now pop with bright 3D gradient colors.",
+                "• Fast-Start IPTV HLS + 1,278 Live Channels (Sony HD, Sony Max, Sony KAL, Star Plus, Zee) & 13 Spotlight Pro Themes."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -427,10 +427,13 @@ public class MainActivity extends Activity {
         refreshBtn.setText("↻");
         refreshBtn.setTextSize(17);
         refreshBtn.setTypeface(null, Typeface.BOLD);
-        refreshBtn.setTextColor(UiHelper.TEXT_PRIMARY);
+        refreshBtn.setTextColor(Color.parseColor("#38BDF8"));
         refreshBtn.setGravity(Gravity.CENTER);
-        refreshBtn.setBackground(UiHelper.borderedRectPx(
-                this, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 18));
+        refreshBtn.setBackground(UiHelper.makeGradientCard(
+                this,
+                UiHelper.blendColor(UiHelper.BG_ELEVATED, Color.parseColor("#0284C7"), 0.25f),
+                UiHelper.BG_ELEVATED,
+                UiHelper.withAlpha(Color.parseColor("#38BDF8"), 120), 1, 18));
         LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(
                 UiHelper.dp(this, 34), UiHelper.dp(this, 34));
         rbLp.leftMargin = UiHelper.dp(this, 6);
@@ -453,10 +456,13 @@ public class MainActivity extends Activity {
         moreBtn.setText("⋮");
         moreBtn.setTextSize(18);
         moreBtn.setTypeface(null, Typeface.BOLD);
-        moreBtn.setTextColor(UiHelper.TEXT_PRIMARY);
+        moreBtn.setTextColor(Color.parseColor("#C084FC"));
         moreBtn.setGravity(Gravity.CENTER);
-        moreBtn.setBackground(UiHelper.borderedRectPx(
-                this, UiHelper.BG_ELEVATED, UiHelper.BORDER_SUBTLE, 1, 18));
+        moreBtn.setBackground(UiHelper.makeGradientCard(
+                this,
+                UiHelper.blendColor(UiHelper.BG_ELEVATED, Color.parseColor("#7C3AED"), 0.25f),
+                UiHelper.BG_ELEVATED,
+                UiHelper.withAlpha(Color.parseColor("#C084FC"), 120), 1, 18));
         LinearLayout.LayoutParams mbLp = new LinearLayout.LayoutParams(
                 UiHelper.dp(this, 34), UiHelper.dp(this, 34));
         mbLp.leftMargin = UiHelper.dp(this, 6);
@@ -2746,7 +2752,13 @@ public class MainActivity extends Activity {
             }
 
             h.boundFolder = f;
-            h.icon.setText(activeTab == TAB_MUSIC ? "🎵" : "📁");
+            boolean isMus = activeTab == TAB_MUSIC;
+            h.icon.setText(isMus ? "🎵" : "📁");
+            h.icon.setBackground(UiHelper.makeGradientPill(
+                    MainActivity.this,
+                    Color.parseColor(isMus ? "#EC4899" : "#F59E0B"),
+                    Color.parseColor(isMus ? "#8B5CF6" : "#EA580C"),
+                    UiHelper.withAlpha(Color.WHITE, 95), 12));
             h.nameTv.setText(f.name);
             h.pathTv.setText(f.path);
             h.statsTv.setText(f.videos.size() + (activeTab == TAB_MUSIC ? " songs • " : " videos • ")
@@ -3747,29 +3759,29 @@ public class MainActivity extends Activity {
             float cy = h * 0.5f;
             int topCol, botCol;
             if (tabIndex == 0) {
-                topCol = selected ? Color.parseColor("#38BDF8") : Color.parseColor("#64748B");
-                botCol = selected ? Color.parseColor("#2563EB") : Color.parseColor("#334155");
+                topCol = selected ? Color.parseColor("#38BDF8") : Color.parseColor("#0EA5E9");
+                botCol = selected ? Color.parseColor("#2563EB") : Color.parseColor("#1D4ED8");
             } else if (tabIndex == 1) {
-                topCol = selected ? Color.parseColor("#FBBF24") : Color.parseColor("#78716C");
-                botCol = selected ? Color.parseColor("#D97706") : Color.parseColor("#475569");
+                topCol = selected ? Color.parseColor("#FDE047") : Color.parseColor("#FBBF24");
+                botCol = selected ? Color.parseColor("#EA580C") : Color.parseColor("#D97706");
             } else if (tabIndex == 2) {
-                topCol = selected ? Color.parseColor("#C084FC") : Color.parseColor("#64748B");
-                botCol = selected ? Color.parseColor("#06B6D4") : Color.parseColor("#334155");
+                topCol = selected ? Color.parseColor("#F472B6") : Color.parseColor("#EC4899");
+                botCol = selected ? Color.parseColor("#8B5CF6") : Color.parseColor("#7C3AED");
             } else if (tabIndex == 3) {
-                topCol = selected ? Color.parseColor("#34D399") : Color.parseColor("#64748B");
-                botCol = selected ? Color.parseColor("#0284C7") : Color.parseColor("#334155");
+                topCol = selected ? Color.parseColor("#34D399") : Color.parseColor("#10B981");
+                botCol = selected ? Color.parseColor("#06B6D4") : Color.parseColor("#0284C7");
             } else if (tabIndex == 4) {
-                topCol = selected ? Color.parseColor("#22D3EE") : Color.parseColor("#64748B");
-                botCol = selected ? Color.parseColor("#A855F7") : Color.parseColor("#334155");
+                topCol = selected ? Color.parseColor("#FB7185") : Color.parseColor("#F43F5E");
+                botCol = selected ? Color.parseColor("#9333EA") : Color.parseColor("#BE123C");
             } else {
-                topCol = selected ? Color.parseColor("#F472B6") : Color.parseColor("#64748B");
-                botCol = selected ? Color.parseColor("#6366F1") : Color.parseColor("#334155");
+                topCol = selected ? Color.parseColor("#C084FC") : Color.parseColor("#A855F7");
+                botCol = selected ? Color.parseColor("#38BDF8") : Color.parseColor("#3B82F6");
             }
 
             // Soft 3D ambient floor shadow below icon
             paint.setShader(null);
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(selected ? Color.argb(120, 56, 189, 248) : Color.argb(70, 0, 0, 0));
+            paint.setColor(selected ? UiHelper.withAlpha(topCol, 130) : Color.argb(75, 0, 0, 0));
             rf.set(cx - dp(9f), h - dp(4.5f), cx + dp(9f), h - dp(1f));
             canvas.drawOval(rf, paint);
 
@@ -3878,11 +3890,11 @@ public class MainActivity extends Activity {
                 canvas.drawRect(cx - dp(7.2f), cy - dp(0.6f), cx + dp(2.2f), cy + dp(0.9f), paint);
                 canvas.drawRect(cx - dp(7.2f), cy + dp(2.6f), cx - dp(0.2f), cy + dp(4.1f), paint);
             } else if (tabIndex == 4) {
-                // 3D Live IPTV Broadcast Screen + Twin Antennas
+                // 3D Live IPTV Broadcast Screen + Twin Cyan Antennas
                 paint.setShader(null);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(dp(1.6f));
-                paint.setColor(selected ? Color.parseColor("#38BDF8") : Color.parseColor("#94A3B8"));
+                paint.setColor(selected ? Color.parseColor("#38BDF8") : Color.parseColor("#22D3EE"));
                 canvas.drawLine(cx, cy - dp(4.8f), cx - dp(4.5f), cy - dp(9.5f), paint);
                 canvas.drawLine(cx, cy - dp(4.8f), cx + dp(4.5f), cy - dp(9.5f), paint);
                 paint.setStyle(Paint.Style.FILL);
@@ -3898,12 +3910,12 @@ public class MainActivity extends Activity {
 
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(dp(1.1f));
-                paint.setColor(Color.argb(selected ? 215 : 110, 255, 255, 255));
+                paint.setColor(Color.argb(selected ? 215 : 155, 255, 255, 255));
                 canvas.drawRoundRect(rf, dp(3.0f), dp(3.0f), paint);
                 paint.setStyle(Paint.Style.FILL);
 
-                // Live broadcast dot + play arrow
-                paint.setColor(selected ? Color.parseColor("#EF4444") : Color.parseColor("#94A3B8"));
+                // Glowing live broadcast dot + play arrow
+                paint.setColor(Color.parseColor("#FEF08A"));
                 canvas.drawCircle(cx - dp(4.2f), cy + dp(0.8f), dp(2.0f), paint);
                 paint.setColor(Color.WHITE);
                 path.reset();

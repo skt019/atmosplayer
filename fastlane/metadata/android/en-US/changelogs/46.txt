@@ -1,0 +1,7 @@
+iPlay Pro v9.3:
+- Friendly Music Share Redesign (Zero Bluetooth Clutter):
+  * Mode 1 — Offline Wi-Fi / Hotspot + Built-in Browser Sync Player: Share your http://<ip>:18765/ link so friends can listen synced in iPlay OR any Chrome/Safari browser without even installing an app! Fixed Android 10-16 cellular v4-ccmni1 IP bug so real Wi-Fi/Hotspot IPs resolve reliably.
+  * Mode 2 — Online 6-Digit Room Code: Share playing songs worldwide over 4G/5G Mobile Data or separate Wi-Fi networks with a simple 6-digit code & 1-tap WhatsApp invite.
+- Vibrant Colourful Icons Across the Whole App:
+  * All 6 bottom dock icons, top bar buttons, folder/playlist tiles, Player controls & every Settings row now glow with rich multi-tone gradient colors.
+- Keeps <1s Instant-Start IPTV (1,278 channels incl. Sony HD, Sony Max, Sony KAL, Star Plus, Zee) & 13 Spotlight Pro Themes.

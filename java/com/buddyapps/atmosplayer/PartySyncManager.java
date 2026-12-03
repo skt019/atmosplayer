@@ -1,24 +1,14 @@
 package com.buddyapps.atmosplayer;
 
-import android.Manifest;
-import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
-import android.bluetooth.BluetoothManager;
-import android.bluetooth.BluetoothServerSocket;
-import android.bluetooth.BluetoothSocket;
-import android.bluetooth.le.AdvertiseCallback;
-import android.bluetooth.le.AdvertiseData;
-import android.bluetooth.le.AdvertiseSettings;
-import android.bluetooth.le.BluetoothLeAdvertiser;
 import android.content.ContentResolver;
 import android.content.Context;
-import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.ConnectivityManager;
 import android.net.DhcpInfo;
 import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.RouteInfo;
 import android.net.Uri;
 import android.net.wifi.WifiInfo;
@@ -27,13 +17,11 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
-import android.os.ParcelUuid;
 import android.provider.OpenableColumns;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
-import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -43,6 +31,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -51,45 +40,49 @@ import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Enumeration;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
- * Multi-Phone Offline Music Sharing & Millisecond Lock-Step Sync Engine (v8.6).
- *
- * Mirrors active MusicPlaybackService automatically (Host) and syncs with multiple iPlay Guest
- * phones over:
- *  1) Wi-Fi / Mobile Hotspot: Built-in HTTP/1.1 Range media server (18765) + UDP beacon (18766)
- *     + active DHCP Gateway IP polling (so Hotspot guests find Host even if UDP is blocked) +
- *     MulticastLock + NTP clock offset sync.
- *  2) Bluetooth Multi-Phone RFCOMM Sync + BLE Presence Beacon:
- *     Connects multiple iPlay phones purely over Bluetooth (no Wi-Fi/Hotspot required),
- *     transfers track bytes + millisecond BT_SYNC pulses + RTT clock calibration simultaneously
- *     to up to 6-7 connected phones in the Bluetooth piconet.
+ * Friendly Multi-Device Music Sharing Engine (v9.3 — Zero Bluetooth):
+ *  1) Offline Wi-Fi / Hotspot + Any Browser Web Player:
+ *     - Built-in HTTP/1.1 server (18765) serving BOTH iPlay Guest Sync (/sync, /track/{idx}) AND
+ *       a responsive HTML5 Browser Sync Player (GET /) so friends can join even from Chrome/Safari!
+ *     - Multi-subnet UDP beacon (18766) + active 24-thread /24 LAN auto-scanner (ignores cellular ccmni/rmnet).
+ *  2) Online Internet Party Room (6-Digit Room Code):
+ *     - Shares offline songs & live play/pause/seek state anywhere over Mobile Data or separate Wi-Fi
+ *       via free zero-auth HTTPS relay (tmpfiles.org / catbox.moe) + ntfy.sh room signaling!
  */
 public class PartySyncManager {
 
     public static final int HTTP_PORT = 18765;
     public static final int UDP_PORT = 18766;
-    public static final UUID BT_SYNC_UUID = UUID.fromString("e8c9d4a2-7b1f-4c8d-9a0b-3e5f1c2d4a6b");
-    public static final String BT_SERVICE_NAME = "iPlayMusicSync";
+    private static final String NTFY_BASE = "https://ntfy.sh/iplay_party_room_";
 
     public interface Listener {
         void onStateChanged();
         void onHostsDiscovered(List<DiscoveredHost> hosts);
         void onLog(String msg);
+    }
+
+    public interface HostPlaybackDelegate {
+        void onTogglePlayPause();
+        void onNext();
+        void onPrev();
+        void onSeekTo(long posMs);
     }
 
     public static class DiscoveredHost {
@@ -108,13 +101,6 @@ public class PartySyncManager {
         }
     }
 
-    public interface HostPlaybackDelegate {
-        void onTogglePlayPause();
-        void onNext();
-        void onPrev();
-        void onSeekTo(long posMs);
-    }
-
     private static volatile PartySyncManager activeInstance;
     private static volatile HostPlaybackDelegate activeDelegate;
 
@@ -126,47 +112,20 @@ public class PartySyncManager {
         activeDelegate = del;
     }
 
-    /**
-     * Called by MusicPlaybackService on play, pause, prepare, seek, or release.
-     * Automatically pushes updated track/position/playstate to all Wi-Fi + Bluetooth Guests!
-     */
+    /** Called by MusicPlaybackService on play, pause, prepare, seek, or track change. */
     public static void onLiveServiceEvent(MusicPlaybackService svc) {
         PartySyncManager mgr = activeInstance;
         if (mgr == null || !mgr.isHost) return;
         mgr.syncSnapshotFromService(svc, true);
     }
 
-    /**
-     * Called by PlayerActivity whenever audio/music is playing directly without MusicPlaybackService
-     * (e.g. Background Audio disabled), so connected Guests stay automatically in sync!
-     */
+    /** Called by PlayerActivity whenever audio/music is playing without MusicPlaybackService. */
     public static void onLivePlayerEvent(List<VideoItem> tracks, int index, boolean playing, long posMs) {
         PartySyncManager mgr = activeInstance;
         if (mgr == null || !mgr.isHost || tracks == null || tracks.isEmpty()) return;
-        // Let MusicPlaybackService take precedence when it is actively driving audio
         MusicPlaybackService svc = MusicPlaybackService.getInstance();
         if (svc != null && svc.hasQueue()) return;
         mgr.syncSnapshotFromTracks(tracks, index, playing, posMs, true);
-    }
-
-    private static class BtGuestSession {
-        final BluetoothSocket socket;
-        final OutputStream out;
-        final String remoteName;
-        final Object writeLock = new Object();
-        volatile boolean alive = true;
-        int lastSentTrackIdx = -1;
-
-        BtGuestSession(BluetoothSocket socket, String remoteName) throws IOException {
-            this.socket = socket;
-            this.out = socket.getOutputStream();
-            this.remoteName = remoteName != null ? remoteName : "Bluetooth Phone";
-        }
-
-        void closeQuiet() {
-            alive = false;
-            try { socket.close(); } catch (Throwable ignored) {}
-        }
     }
 
     private final Context appCtx;
@@ -175,12 +134,12 @@ public class PartySyncManager {
 
     private volatile boolean isHost = false;
     private volatile boolean isGuest = false;
-    private volatile boolean isBluetoothGuest = false;
-    private volatile boolean hostingBluetooth = false;
-    private volatile String statusText = "Idle";
+    private volatile boolean isOnlineMode = false;
+    private volatile String onlineRoomCode = "";
+    private volatile String statusText = "Ready to Share Music";
     private volatile String deviceHostName;
 
-    // Host state (synced with MusicPlaybackService)
+    // Host state
     private final List<VideoItem> hostTracks = new ArrayList<>();
     private volatile int hostIndex = 0;
     private volatile boolean hostPlaying = false;
@@ -191,56 +150,43 @@ public class PartySyncManager {
     private volatile String hostTrackKey = "";
     private volatile long lastSeekCorrectMs = 0L;
 
-    // Wi-Fi / Hotspot server
+    // Wi-Fi server
     private ServerSocket serverSocket;
     private Thread httpAcceptThread;
     private Thread udpBeaconThread;
-    private final ExecutorService httpWorkers = Executors.newCachedThreadPool();
+    private final ExecutorService workers = Executors.newCachedThreadPool();
     private final ConcurrentHashMap<String, Long> wifiGuestsLastSeen = new ConcurrentHashMap<>();
     private final Object wifiDownloadLock = new Object();
 
-    // Bluetooth Multi-Phone Host server + BLE beacon
-    private BluetoothServerSocket btServerSocket;
-    private Thread btAcceptThread;
-    private Thread btSyncPushThread;
-    private final CopyOnWriteArrayList<BtGuestSession> btGuests = new CopyOnWriteArrayList<>();
-    private final ExecutorService btSendPool = Executors.newCachedThreadPool();
-    private BluetoothLeAdvertiser bleAdvertiser;
-    private AdvertiseCallback bleAdvCallback;
+    // Online Room state (Host + Guest)
+    private final ConcurrentHashMap<String, String> onlineUploadedUrls = new ConcurrentHashMap<>();
+    private final Set<String> onlineUploadingKeys = ConcurrentHashMap.newKeySet();
+    private Thread onlineHostPulseThread;
+    private Thread onlineGuestPollThread;
+    private volatile long onlineClockDeltaMs = 0L; // serverEpoch - localEpoch
+    private volatile String onlineLastDeliveredMsg = "";
 
-    // Discovery state (Wi-Fi / Hotspot)
+    // Discovery (Wi-Fi / Hotspot)
     private volatile boolean discovering = false;
     private Thread udpListenThread;
     private Thread gatewayProbeThread;
     private WifiManager.MulticastLock multicastLock;
     private final Map<String, DiscoveredHost> discoveredMap = new ConcurrentHashMap<>();
 
-    // Guest state (Wi-Fi OR Bluetooth RFCOMM)
+    // Guest playback state
     private String guestHostIp;
     private int guestHostPort = HTTP_PORT;
-    private String guestHostBtName;
     private UniversalPlayer guestPlayer;
     private Thread guestPollThread;
-    private BluetoothSocket btGuestSocket;
-    private OutputStream btGuestOut;
-    private final Object btGuestWriteLock = new Object();
-    private Thread btGuestReadThread;
-    private Thread btGuestPingThread;
-
     private volatile int guestLoadedIndex = -999;
     private volatile String guestLoadedTrackKey = "";
     private volatile String guestDownloadingTrackKey = "";
-    private volatile int guestDownloadingIndex = -999;
     private volatile boolean guestPrepared = false;
-    private volatile long clockOffsetMs = 0L; // hostEpoch ~= localEpoch + clockOffsetMs
+    private volatile long clockOffsetMs = 0L;
     private volatile String guestTrackTitle = "";
-    private volatile String guestTrackArtist = "";
-    private volatile long guestPingSentMs = 0L;
     private volatile boolean guestHostPlaying = false;
     private volatile long guestHostPosMs = 0L;
     private volatile long guestHostEpochMs = 0L;
-    private volatile int guestTargetIdx = 0;
-    private final ConcurrentHashMap<Integer, String> btCachedTrackPaths = new ConcurrentHashMap<>();
 
     public PartySyncManager(Context ctx) {
         this.appCtx = ctx.getApplicationContext();
@@ -255,9 +201,16 @@ public class PartySyncManager {
 
     public boolean isHost() { return isHost; }
     public boolean isGuest() { return isGuest; }
-    public boolean isBluetoothGuest() { return isBluetoothGuest; }
-    public boolean isHostingBluetooth() { return hostingBluetooth; }
+    public boolean isOnlineMode() { return isOnlineMode; }
+    public String getOnlineRoomCode() { return onlineRoomCode; }
     public String getStatusText() { return statusText; }
+
+    public String getShareWebUrl() {
+        String ip = getLocalIpAddress();
+        if (ip == null || ip.isEmpty()) return "";
+        return "http://" + ip + ":" + HTTP_PORT + "/";
+    }
+
     public String getCurrentTrackTitle() {
         if (isHost) {
             MusicPlaybackService svc = MusicPlaybackService.getInstance();
@@ -277,7 +230,7 @@ public class PartySyncManager {
     }
 
     public int getWifiGuestCount() {
-        long cutoff = System.currentTimeMillis() - 7500L;
+        long cutoff = System.currentTimeMillis() - 8000L;
         int c = 0;
         for (Map.Entry<String, Long> e : wifiGuestsLastSeen.entrySet()) {
             if (e.getValue() >= cutoff) c++;
@@ -286,163 +239,131 @@ public class PartySyncManager {
         return c;
     }
 
-    public int getBluetoothGuestCount() {
-        int c = 0;
-        for (BtGuestSession s : btGuests) {
-            if (s.alive) c++;
-        }
-        return c;
-    }
-
-    public int getTotalConnectedGuests() {
-        return getWifiGuestCount() + getBluetoothGuestCount();
-    }
-
-    public boolean hasBtConnectPermission() {
-        if (Build.VERSION.SDK_INT < 31) return true;
-        return appCtx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    public boolean hasBtScanPermission() {
-        if (Build.VERSION.SDK_INT < 31) return true;
-        return appCtx.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    public boolean hasBtAdvertisePermission() {
-        if (Build.VERSION.SDK_INT < 31) return true;
-        return appCtx.checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    public List<BluetoothDevice> getPairedBluetoothPhones() {
-        List<BluetoothDevice> list = new ArrayList<>();
-        if (!hasBtConnectPermission()) return list;
-        try {
-            BluetoothAdapter adapter = getBtAdapter();
-            if (adapter != null && adapter.isEnabled()) {
-                Set<BluetoothDevice> bonded = adapter.getBondedDevices();
-                if (bonded != null) list.addAll(bonded);
-            }
-        } catch (Throwable ignored) {}
-        return list;
-    }
-
-    private BluetoothAdapter getBtAdapter() {
-        try {
-            BluetoothManager bm = (BluetoothManager) appCtx.getSystemService(Context.BLUETOOTH_SERVICE);
-            return bm != null ? bm.getAdapter() : BluetoothAdapter.getDefaultAdapter();
-        } catch (Throwable ignored) {
-            return BluetoothAdapter.getDefaultAdapter();
-        }
-    }
-
+    /**
+     * Returns true Wi-Fi / Portable Hotspot LAN IPv4 address.
+     * Explicitly skips cellular/464XLAT interfaces (v4-ccmni*, rmnet*, clat*) that return 192.0.0.4!
+     */
     public String getLocalIpAddress() {
         try {
-            // 1. Prefer ConnectivityManager active Wi-Fi/Network IPv4 (no location permission required on Android 10+)
             ConnectivityManager cm = (ConnectivityManager) appCtx.getSystemService(Context.CONNECTIVITY_SERVICE);
             if (cm != null && Build.VERSION.SDK_INT >= 23) {
-                Network net = cm.getActiveNetwork();
-                if (net != null) {
+                Network[] nets = cm.getAllNetworks();
+                for (Network net : nets) {
+                    NetworkCapabilities nc = cm.getNetworkCapabilities(net);
+                    if (nc == null || !nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
                     LinkProperties lp = cm.getLinkProperties(net);
-                    if (lp != null) {
-                        for (LinkAddress la : lp.getLinkAddresses()) {
-                            InetAddress a = la.getAddress();
-                            if (a instanceof Inet4Address && !a.isLoopbackAddress()) {
-                                return a.getHostAddress();
-                            }
+                    if (lp == null) continue;
+                    for (LinkAddress la : lp.getLinkAddresses()) {
+                        InetAddress a = la.getAddress();
+                        if (a instanceof Inet4Address && !a.isLoopbackAddress() && isPrivateLanIp(a.getHostAddress())) {
+                            return a.getHostAddress();
                         }
                     }
                 }
             }
-            // 2. Scan all up NetworkInterfaces (picks up Portable Hotspot ap0/swlan0 & wlan0!)
+            // Scan physical interfaces for Portable Hotspot (ap0 / swlan0 / softap) or wlan0
             Enumeration<NetworkInterface> en = NetworkInterface.getNetworkInterfaces();
             String apIp = null;
             String wlanIp = null;
-            String fallbackIp = null;
+            String otherLan = null;
             while (en != null && en.hasMoreElements()) {
                 NetworkInterface intf = en.nextElement();
                 if (!intf.isUp() || intf.isLoopback()) continue;
                 String n = intf.getName() != null ? intf.getName().toLowerCase(Locale.US) : "";
-                if (n.contains("rmnet") || n.contains("ccmni") || n.contains("tun") || n.contains("dummy")) continue;
+                if (n.contains("rmnet") || n.contains("ccmni") || n.contains("clat")
+                        || n.startsWith("v4-") || n.contains("tun") || n.contains("dummy")) {
+                    continue;
+                }
                 Enumeration<InetAddress> addrs = intf.getInetAddresses();
                 while (addrs.hasMoreElements()) {
                     InetAddress addr = addrs.nextElement();
-                    if (!addr.isLoopbackAddress() && addr instanceof Inet4Address) {
-                        String host = addr.getHostAddress();
-                        if (n.contains("ap") || n.contains("swlan") || n.contains("softap") || n.contains("p2p")) {
-                            if (apIp == null) apIp = host;
-                        } else if (n.contains("wlan")) {
-                            if (wlanIp == null) wlanIp = host;
-                        } else if (fallbackIp == null) {
-                            fallbackIp = host;
-                        }
+                    if (!(addr instanceof Inet4Address) || addr.isLoopbackAddress()) continue;
+                    String host = addr.getHostAddress();
+                    if (!isPrivateLanIp(host)) continue;
+                    if (n.contains("ap") || n.contains("swlan") || n.contains("softap") || n.contains("p2p")) {
+                        if (apIp == null) apIp = host;
+                    } else if (n.contains("wlan")) {
+                        if (wlanIp == null) wlanIp = host;
+                    } else if (otherLan == null) {
+                        otherLan = host;
                     }
                 }
             }
-            if (wlanIp != null) return wlanIp;
             if (apIp != null) return apIp;
-            if (fallbackIp != null) return fallbackIp;
-            // 3. Legacy WifiManager fallback
+            if (wlanIp != null) return wlanIp;
+            if (otherLan != null) return otherLan;
+
             WifiManager wm = (WifiManager) appCtx.getSystemService(Context.WIFI_SERVICE);
             if (wm != null) {
                 WifiInfo wi = wm.getConnectionInfo();
                 if (wi != null && wi.getIpAddress() != 0) {
                     int ip = wi.getIpAddress();
-                    return String.format(Locale.US, "%d.%d.%d.%d",
+                    String s = String.format(Locale.US, "%d.%d.%d.%d",
                             (ip & 0xff), (ip >> 8 & 0xff), (ip >> 16 & 0xff), (ip >> 24 & 0xff));
+                    if (isPrivateLanIp(s)) return s;
                 }
             }
         } catch (Throwable ignored) {}
-        return "192.168.43.1";
+        return "";
+    }
+
+    private static boolean isPrivateLanIp(String ip) {
+        if (ip == null) return false;
+        if (ip.startsWith("192.168.")) return true;
+        if (ip.startsWith("10.")) return true;
+        if (ip.startsWith("172.")) {
+            String[] parts = ip.split("\\.");
+            if (parts.length >= 2) {
+                try {
+                    int second = Integer.parseInt(parts[1]);
+                    return second >= 16 && second <= 31;
+                } catch (Throwable ignored) {}
+            }
+        }
+        return false;
     }
 
     // =========================================================================
-    //  HOST MODE (Automatic Mirror of MusicPlaybackService + Wi-Fi + Bluetooth)
+    //  OFFLINE WI-FI / HOTSPOT + WEB BROWSER HOSTING
     // =========================================================================
 
-    /**
-     * Starts sharing whatever is currently playing (MusicPlaybackService OR fallback playlist from PlayerActivity).
-     * Even if no song is currently playing yet, opens Host Server in "Auto-Share Ready" mode so ANY
-     * song played next in iPlay automatically streams to all connected phones!
-     */
-    public void startHostMirroringService(boolean enableWifiHttp, boolean enableBluetoothRfcomm) {
-        startHostReadyOrCurrent(enableWifiHttp, enableBluetoothRfcomm, null, 0);
-    }
-
-    public void startHostReadyOrCurrent(boolean enableWifiHttp, boolean enableBluetoothRfcomm,
-                                        List<VideoItem> fallbackPlaylist, int fallbackIndex) {
+    public void startWifiHost(List<VideoItem> fallbackPlaylist, int fallbackIndex) {
         MusicPlaybackService svc = MusicPlaybackService.getInstance();
         if (svc != null && svc.hasQueue()) {
-            startHostInternal(null, 0, enableWifiHttp, enableBluetoothRfcomm, svc);
-            return;
+            startHostInternal(null, 0, false, svc);
+        } else if (fallbackPlaylist != null && !fallbackPlaylist.isEmpty()) {
+            startHostInternal(fallbackPlaylist,
+                    Math.max(0, Math.min(fallbackPlaylist.size() - 1, fallbackIndex)), false, null);
+        } else {
+            startHostInternal(null, 0, false, null);
         }
-        if (fallbackPlaylist != null && !fallbackPlaylist.isEmpty()) {
-            startHostInternal(fallbackPlaylist, Math.max(0, Math.min(fallbackPlaylist.size() - 1, fallbackIndex)),
-                    enableWifiHttp, enableBluetoothRfcomm, null);
-            return;
-        }
-        startHostInternal(null, 0, enableWifiHttp, enableBluetoothRfcomm, null);
     }
 
-    /**
-     * Starts Host Mode using a selected playlist/track index. If MusicPlaybackService isn't already
-     * playing this track, automatically launches MusicPlaybackService so Host controls it inside
-     * iPlay's main Music Player!
-     */
-    public void startHost(List<VideoItem> playlist, int startIndex, boolean enableWifiHttp, boolean enableBluetoothRfcomm) {
+    public void startOnlineHost(List<VideoItem> fallbackPlaylist, int fallbackIndex) {
+        MusicPlaybackService svc = MusicPlaybackService.getInstance();
+        if (svc != null && svc.hasQueue()) {
+            startHostInternal(null, 0, true, svc);
+        } else if (fallbackPlaylist != null && !fallbackPlaylist.isEmpty()) {
+            startHostInternal(fallbackPlaylist,
+                    Math.max(0, Math.min(fallbackPlaylist.size() - 1, fallbackIndex)), true, null);
+        } else {
+            startHostInternal(null, 0, true, null);
+        }
+    }
+
+    public void startHost(List<VideoItem> playlist, int startIndex, boolean onlineMode) {
         if (playlist == null || playlist.isEmpty()) return;
         MusicPlaybackService svc = MusicPlaybackService.getInstance();
-        startHostInternal(playlist, Math.max(0, Math.min(playlist.size() - 1, startIndex)),
-                enableWifiHttp, enableBluetoothRfcomm, svc);
+        startHostInternal(playlist, Math.max(0, Math.min(playlist.size() - 1, startIndex)), onlineMode, svc);
     }
 
     private void startHostInternal(List<VideoItem> playlist, int startIndex,
-                                   boolean enableWifiHttp, boolean enableBluetoothRfcomm,
-                                   MusicPlaybackService svc) {
+                                   boolean online, MusicPlaybackService svc) {
         stopAll();
         activeInstance = this;
         isHost = true;
         isGuest = false;
-        isBluetoothGuest = false;
+        isOnlineMode = online;
         wifiGuestsLastSeen.clear();
 
         if (playlist != null && !playlist.isEmpty()) {
@@ -456,7 +377,6 @@ public class PartySyncManager {
             String curU = playlist.get(startIndex).uriString != null ? playlist.get(startIndex).uriString : "";
             hostTrackKey = hostIndex + "_" + (curU.hashCode() & 0x7fffffff);
 
-            // Check if MusicPlaybackService is already playing this same song; if not, start via MusicPlaybackService
             boolean alreadySameTrack = svc != null && svc.hasQueue()
                     && playlist.get(startIndex).uriString != null
                     && playlist.get(startIndex).uriString.equals(
@@ -494,21 +414,25 @@ public class PartySyncManager {
             hostAnchorEpochMs = System.currentTimeMillis();
         }
 
-        if (enableWifiHttp) {
+        if (isOnlineMode) {
+            onlineRoomCode = generateRoomCode();
+            startOnlineHostLoop();
+            log("🌐 Online Room " + onlineRoomCode + " Created! Uploading active track...");
+        } else {
             startHttpServer();
             startUdpBeacon();
+            String ip = getLocalIpAddress();
+            log(ip.isEmpty()
+                    ? "⚠️ Wi-Fi / Hotspot OFF dikh raha hai — Hotspot ON karein ya Online Room use karein!"
+                    : "📶 Wi-Fi Server ON: http://" + ip + ":" + HTTP_PORT);
         }
-        if (enableBluetoothRfcomm) {
-            startBluetoothRfcommServer();
-            startBlePresenceBeacon();
-        }
-
         updateHostStatusSummary();
-        String title = getCurrentTrackTitle();
-        log(title.isEmpty()
-                ? "📡 Wi-Fi Share Ready! Ab iPlay me koi bhi song chalao — sab phones par sync bajega."
-                : "📡 Host Ready (" + title + ")");
         notifyState();
+    }
+
+    private static String generateRoomCode() {
+        SecureRandom rnd = new SecureRandom();
+        return String.format(Locale.US, "%06d", 100000 + rnd.nextInt(900000));
     }
 
     public void syncSnapshotFromTracks(List<VideoItem> tracks, int index, boolean playing, long posMs, boolean pushToGuests) {
@@ -526,7 +450,6 @@ public class PartySyncManager {
         int clampedIdx = Math.max(0, Math.min(tracks.size() - 1, index));
         String curUri = tracks.get(clampedIdx).uriString != null ? tracks.get(clampedIdx).uriString : "";
         String newKey = clampedIdx + "_" + (curUri.hashCode() & 0x7fffffff);
-        boolean trackChanged = !newKey.equals(hostTrackKey);
         hostIndex = clampedIdx;
         hostTrackKey = newKey;
         hostPlaying = playing;
@@ -534,8 +457,8 @@ public class PartySyncManager {
         hostAnchorEpochMs = System.currentTimeMillis();
 
         if (pushToGuests) {
-            sendUdpBeaconAsync();
-            pushBtSyncToAll(trackChanged);
+            if (isOnlineMode) pushOnlineStateAsync();
+            else sendUdpBeaconAsync();
             updateHostStatusSummary();
             notifyState();
         }
@@ -550,7 +473,7 @@ public class PartySyncManager {
             if (isHost) {
                 hostPlaying = false;
                 hostAnchorEpochMs = System.currentTimeMillis();
-                if (pushToGuests) pushBtSyncToAll(false);
+                if (pushToGuests && isOnlineMode) pushOnlineStateAsync();
                 updateHostStatusSummary();
                 notifyState();
             }
@@ -575,17 +498,15 @@ public class PartySyncManager {
         }
         int nextIdx = Math.max(0, Math.min(uris.size() - 1, svc.getCurrentIndex()));
         String curUri = uris.get(nextIdx) != null ? uris.get(nextIdx) : "";
-        String newKey = nextIdx + "_" + (curUri.hashCode() & 0x7fffffff);
-        boolean trackChanged = !newKey.equals(hostTrackKey);
         hostIndex = nextIdx;
-        hostTrackKey = newKey;
+        hostTrackKey = nextIdx + "_" + (curUri.hashCode() & 0x7fffffff);
         hostPlaying = svc.isPlaying();
         hostPosMs = svc.getCurrentPosition();
         hostAnchorEpochMs = System.currentTimeMillis();
 
         if (pushToGuests) {
-            sendUdpBeaconAsync();
-            pushBtSyncToAll(trackChanged);
+            if (isOnlineMode) pushOnlineStateAsync();
+            else sendUdpBeaconAsync();
             updateHostStatusSummary();
             notifyState();
         }
@@ -593,16 +514,17 @@ public class PartySyncManager {
 
     private void updateHostStatusSummary() {
         if (!isHost) return;
-        int w = getWifiGuestCount();
-        int b = getBluetoothGuestCount();
         String title = getCurrentTrackTitle();
-        StringBuilder sb = new StringBuilder();
-        sb.append("🔴 HOST LIVE • ").append(title.isEmpty() ? "Ready (Play a Song)" : title);
-        if (serverSocket != null) sb.append(" • Wi-Fi: ").append(getLocalIpAddress());
-        if (hostingBluetooth) sb.append(" • BT Server ON");
-        sb.append(" • Connected: ").append(w + b);
-        if (w > 0 || b > 0) sb.append(" (Wi-Fi:").append(w).append(" BT:").append(b).append(")");
-        statusText = sb.toString();
+        String label = title.isEmpty() ? "Ready (Ab koi bhi song bajao)" : title;
+        if (isOnlineMode) {
+            statusText = "🌐 ONLINE ROOM: " + onlineRoomCode + "\nPlaying: " + label;
+        } else {
+            String ip = getLocalIpAddress();
+            int w = getWifiGuestCount();
+            statusText = "🟢 WI-FI HOST LIVE • " + label
+                    + "\n" + (ip.isEmpty() ? "Turn ON Hotspot or Wi-Fi" : "Link: http://" + ip + ":" + HTTP_PORT + "/")
+                    + "  •  Listeners: " + w;
+        }
     }
 
     public void playHostTrack(int idx) {
@@ -619,18 +541,15 @@ public class PartySyncManager {
         hostIndex = idx;
         hostPosMs = 0L;
         hostAnchorEpochMs = System.currentTimeMillis();
-        sendUdpBeaconAsync();
-        pushBtSyncToAll(true);
+        if (isOnlineMode) pushOnlineStateAsync();
+        else sendUdpBeaconAsync();
         notifyState();
     }
 
     public void toggleHostPlayPause() {
         if (!isHost) return;
         MusicPlaybackService svc = MusicPlaybackService.getInstance();
-        if (svc != null && svc.hasQueue()) {
-            svc.togglePlayPause();
-            return;
-        }
+        if (svc != null && svc.hasQueue()) { svc.togglePlayPause(); return; }
         HostPlaybackDelegate del = activeDelegate;
         if (del != null) del.onTogglePlayPause();
     }
@@ -638,10 +557,7 @@ public class PartySyncManager {
     public void nextHostTrack() {
         if (!isHost) return;
         MusicPlaybackService svc = MusicPlaybackService.getInstance();
-        if (svc != null && svc.hasQueue()) {
-            svc.playNext(true);
-            return;
-        }
+        if (svc != null && svc.hasQueue()) { svc.playNext(true); return; }
         HostPlaybackDelegate del = activeDelegate;
         if (del != null) del.onNext();
     }
@@ -649,10 +565,7 @@ public class PartySyncManager {
     public void prevHostTrack() {
         if (!isHost) return;
         MusicPlaybackService svc = MusicPlaybackService.getInstance();
-        if (svc != null && svc.hasQueue()) {
-            svc.playPrev();
-            return;
-        }
+        if (svc != null && svc.hasQueue()) { svc.playPrev(); return; }
         HostPlaybackDelegate del = activeDelegate;
         if (del != null) del.onPrev();
     }
@@ -660,25 +573,20 @@ public class PartySyncManager {
     public void seekHostTo(long ms) {
         if (!isHost) return;
         MusicPlaybackService svc = MusicPlaybackService.getInstance();
-        if (svc != null && svc.hasQueue()) {
-            svc.seekTo((int) Math.max(0, ms));
-            return;
-        }
+        if (svc != null && svc.hasQueue()) { svc.seekTo((int) Math.max(0, ms)); return; }
         HostPlaybackDelegate del = activeDelegate;
         if (del != null) del.onSeekTo(ms);
     }
 
     private long getCurrentHostPosMs() {
         MusicPlaybackService svc = MusicPlaybackService.getInstance();
-        if (svc != null && svc.hasQueue()) {
-            return svc.getCurrentPosition();
-        }
+        if (svc != null && svc.hasQueue()) return svc.getCurrentPosition();
         if (!hostPlaying) return hostPosMs;
         return Math.max(0L, hostPosMs + (System.currentTimeMillis() - hostAnchorEpochMs));
     }
 
     // -------------------------------------------------------------------------
-    // Wi-Fi / Hotspot HTTP Server & UDP Beacon
+    // HTTP Server (Supports iPlay App Sync + Built-in Browser HTML5 Player)
     // -------------------------------------------------------------------------
 
     private void startHttpServer() {
@@ -689,10 +597,10 @@ public class PartySyncManager {
             httpAcceptThread = new Thread(new Runnable() {
                 @Override
                 public void run() {
-                    while (isHost && serverSocket != null && !serverSocket.isClosed()) {
+                    while (isHost && !isOnlineMode && serverSocket != null && !serverSocket.isClosed()) {
                         try {
                             final Socket client = serverSocket.accept();
-                            httpWorkers.execute(new Runnable() {
+                            workers.execute(new Runnable() {
                                 @Override public void run() { handleHttpClient(client); }
                             });
                         } catch (IOException ignored) {
@@ -703,7 +611,7 @@ public class PartySyncManager {
             }, "iPlay-HttpHost");
             httpAcceptThread.start();
         } catch (IOException e) {
-            log("HTTP server port busy: " + e.getMessage());
+            log("Server port note: " + e.getMessage());
         }
     }
 
@@ -717,10 +625,7 @@ public class PartySyncManager {
 
             BufferedReader br = new BufferedReader(new InputStreamReader(client.getInputStream(), StandardCharsets.US_ASCII));
             String requestLine = br.readLine();
-            if (requestLine == null || requestLine.isEmpty()) {
-                client.close();
-                return;
-            }
+            if (requestLine == null || requestLine.isEmpty()) { client.close(); return; }
             String[] parts = requestLine.split(" ");
             String path = parts.length >= 2 ? parts[1] : "/";
 
@@ -745,8 +650,7 @@ public class PartySyncManager {
 
             OutputStream out = client.getOutputStream();
             if (path.startsWith("/ping")) {
-                String body = "{\"epoch\":" + System.currentTimeMillis() + "}";
-                sendTextResponse(out, "200 OK", "application/json", body);
+                sendTextResponse(out, "200 OK", "application/json", "{\"epoch\":" + System.currentTimeMillis() + "}");
             } else if (path.startsWith("/sync")) {
                 VideoItem cur;
                 synchronized (hostTracks) {
@@ -772,8 +676,7 @@ public class PartySyncManager {
             } else if (path.startsWith("/track/")) {
                 int qIdx = path.indexOf('?');
                 String numStr = (qIdx > 0 ? path.substring(7, qIdx) : path.substring(7)).trim();
-                int idx = 0;
-                try { idx = Integer.parseInt(numStr); } catch (Throwable ignored) {}
+                int idx = safeParseInt(numStr, 0);
                 VideoItem item;
                 synchronized (hostTracks) {
                     item = (idx >= 0 && idx < hostTracks.size()) ? hostTracks.get(idx) : null;
@@ -784,13 +687,51 @@ public class PartySyncManager {
                     streamOfflineTrack(out, item, hasRange, rangeStart, rangeEnd);
                 }
             } else {
-                sendTextResponse(out, "200 OK", "text/plain", "iPlay Sync Server Running");
+                // Built-in Responsive Browser Sync Player so ANY friend's Chrome/Safari plays seamlessly!
+                sendTextResponse(out, "200 OK", "text/html", buildWebGuestHtml());
             }
             out.flush();
             client.close();
         } catch (Throwable ignored) {
             try { client.close(); } catch (Throwable ignored2) {}
         }
+    }
+
+    private String buildWebGuestHtml() {
+        return "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+                + "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                + "<title>iPlay Live Music Share</title>"
+                + "<style>body{margin:0;background:#070B14;color:#F8FAFC;font-family:system-ui,sans-serif;"
+                + "display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;box-sizing:border-box}"
+                + ".card{width:100%;max-width:400px;background:linear-gradient(145deg,#131D34,#0B1120);"
+                + "border:1px solid #263554;border-radius:22px;padding:24px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.6)}"
+                + ".badge{display:inline-block;padding:4px 12px;border-radius:99px;background:#0EA5E922;color:#38BDF8;font-size:12px;font-weight:700}"
+                + "h2{margin:14px 0 6px;font-size:20px}p{color:#94A3B8;font-size:13px;margin:0 0 18px}"
+                + ".btn{width:100%;padding:14px;border:0;border-radius:14px;background:linear-gradient(90deg,#06B6D4,#6366F1);"
+                + "color:#fff;font-size:16px;font-weight:700;cursor:pointer;margin-bottom:12px}"
+                + "audio{width:100%;margin-top:8px;border-radius:12px}</style></head><body><div class='card'>"
+                + "<div class='badge'>🎵 iPlay Live Wi-Fi Sync</div>"
+                + "<h2 id='t'>Connecting to " + escHtml(deviceHostName) + "...</h2>"
+                + "<p id='s'>Waiting for song...</p>"
+                + "<button class='btn' id='go'>🔊 Tap to Start Live Sync</button>"
+                + "<audio id='au' controls></audio>"
+                + "</div><script>"
+                + "var au=document.getElementById('au'),t=document.getElementById('t'),s=document.getElementById('s'),"
+                + "btn=document.getElementById('go'),curKey='',unlocked=false;"
+                + "btn.onclick=function(){unlocked=true;btn.style.display='none';au.play().catch(function(){});poll();};"
+                + "function poll(){fetch('/sync').then(function(r){return r.json()}).then(function(d){"
+                + "t.textContent=d.title||'Waiting for song...';s.textContent=(d.playing?'▶ Live Synced':'⏸ Paused')+' • Host: '+(d.host||'iPlay');"
+                + "if(d.trackUrl&&d.trackKey!==curKey){curKey=d.trackKey;au.src=d.trackUrl;au.currentTime=(d.posMs||0)/1000;"
+                + "if(unlocked&&d.playing)au.play().catch(function(){});}else if(curKey&&unlocked){"
+                + "var exp=(d.posMs||0)/1000;if(d.playing){if(au.paused)au.play().catch(function(){});"
+                + "if(Math.abs(au.currentTime-exp)>0.9)au.currentTime=exp;}else if(!au.paused)au.pause();}"
+                + "}).catch(function(){});}setInterval(poll,1200);poll();"
+                + "</script></body></html>";
+    }
+
+    private static String escHtml(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private String detectAudioMime(VideoItem item) {
@@ -840,19 +781,12 @@ public class PartySyncManager {
                 is = new FileInputStream(pfd.getFileDescriptor());
             } else if (item.uriString.startsWith("/")) {
                 File f = new File(item.uriString);
-                if (f.exists()) {
-                    if (totalLen <= 0) totalLen = f.length();
-                    is = new FileInputStream(f);
-                }
+                if (f.exists()) { if (totalLen <= 0) totalLen = f.length(); is = new FileInputStream(f); }
             } else if ("file".equalsIgnoreCase(uri.getScheme()) && uri.getPath() != null) {
                 File f = new File(uri.getPath());
-                if (f.exists()) {
-                    if (totalLen <= 0) totalLen = f.length();
-                    is = new FileInputStream(f);
-                }
+                if (f.exists()) { if (totalLen <= 0) totalLen = f.length(); is = new FileInputStream(f); }
             }
             if (is == null) is = cr.openInputStream(uri);
-
             if (is == null) {
                 sendTextResponse(out, "404 Not Found", "text/plain", "Cannot open track");
                 return;
@@ -860,10 +794,8 @@ public class PartySyncManager {
 
             long start = Math.max(0, reqStart);
             if (totalLen <= 0) {
-                String hdr = "HTTP/1.1 200 OK\r\n"
-                        + "Content-Type: " + detectAudioMime(item) + "\r\n"
-                        + "Accept-Ranges: none\r\n"
-                        + "Connection: close\r\n\r\n";
+                String hdr = "HTTP/1.1 200 OK\r\nContent-Type: " + detectAudioMime(item)
+                        + "\r\nAccept-Ranges: none\r\nConnection: close\r\n\r\n";
                 out.write(hdr.getBytes(StandardCharsets.US_ASCII));
                 copyStream(is, out, -1);
                 return;
@@ -881,10 +813,10 @@ public class PartySyncManager {
             }
             String status = hasRange ? "206 Partial Content" : "200 OK";
             StringBuilder sb = new StringBuilder();
-            sb.append("HTTP/1.1 ").append(status).append("\r\n");
-            sb.append("Content-Type: ").append(detectAudioMime(item)).append("\r\n");
-            sb.append("Accept-Ranges: bytes\r\n");
-            sb.append("Content-Length: ").append(contentLen).append("\r\n");
+            sb.append("HTTP/1.1 ").append(status).append("\r\n")
+                    .append("Content-Type: ").append(detectAudioMime(item)).append("\r\n")
+                    .append("Accept-Ranges: bytes\r\n")
+                    .append("Content-Length: ").append(contentLen).append("\r\n");
             if (hasRange) {
                 sb.append("Content-Range: bytes ").append(start).append("-").append(end).append("/").append(totalLen).append("\r\n");
             }
@@ -901,12 +833,10 @@ public class PartySyncManager {
         udpBeaconThread = new Thread(new Runnable() {
             @Override
             public void run() {
-                while (isHost) {
+                while (isHost && !isOnlineMode) {
                     sendUdpBeaconPacket();
                     updateHostStatusSummary();
-                    mainHandler.post(new Runnable() {
-                        @Override public void run() { notifyState(); }
-                    });
+                    notifyState();
                     try { Thread.sleep(1500); } catch (InterruptedException e) { break; }
                 }
             }
@@ -915,14 +845,14 @@ public class PartySyncManager {
     }
 
     private void sendUdpBeaconAsync() {
-        if (!isHost || serverSocket == null) return;
-        httpWorkers.execute(new Runnable() {
+        if (!isHost || isOnlineMode || serverSocket == null) return;
+        workers.execute(new Runnable() {
             @Override public void run() { sendUdpBeaconPacket(); }
         });
     }
 
     private void sendUdpBeaconPacket() {
-        if (!isHost || serverSocket == null) return;
+        if (!isHost || isOnlineMode || serverSocket == null) return;
         DatagramSocket sock = null;
         try {
             String title = getCurrentTrackTitle();
@@ -942,9 +872,11 @@ public class PartySyncManager {
                 while (ifs != null && ifs.hasMoreElements()) {
                     NetworkInterface nif = ifs.nextElement();
                     if (!nif.isUp() || nif.isLoopback()) continue;
+                    String nn = nif.getName() != null ? nif.getName().toLowerCase(Locale.US) : "";
+                    if (nn.contains("ccmni") || nn.contains("rmnet") || nn.startsWith("v4-")) continue;
                     for (InterfaceAddress ia : nif.getInterfaceAddresses()) {
                         InetAddress bcast = ia.getBroadcast();
-                        if (bcast instanceof Inet4Address) {
+                        if (bcast instanceof Inet4Address && isPrivateLanIp(bcast.getHostAddress())) {
                             targets.add(bcast.getHostAddress());
                         }
                     }
@@ -961,239 +893,327 @@ public class PartySyncManager {
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Bluetooth Multi-Phone RFCOMM Sync Server + BLE Presence Beacon
-    // -------------------------------------------------------------------------
+    // =========================================================================
+    //  ONLINE PARTY ROOM (Works Over 4G/5G Mobile Data OR Any Wi-Fi Worldwide!)
+    // =========================================================================
 
-    private void startBluetoothRfcommServer() {
-        if (!hasBtConnectPermission()) {
-            log("Bluetooth permission missing — Bluetooth sync off (Wi-Fi active).");
-            return;
-        }
-        BluetoothAdapter adapter = getBtAdapter();
-        if (adapter == null || !adapter.isEnabled()) {
-            log("Bluetooth OFF hai — Wi-Fi/Hotspot Sync active hai.");
-            return;
-        }
-        try {
-            btServerSocket = adapter.listenUsingInsecureRfcommWithServiceRecord(BT_SERVICE_NAME, BT_SYNC_UUID);
-            hostingBluetooth = true;
-            btAcceptThread = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    while (isHost && hostingBluetooth && btServerSocket != null) {
-                        try {
-                            BluetoothSocket sock = btServerSocket.accept();
-                            if (sock == null) continue;
-                            String name = "Phone";
-                            try {
-                                if (hasBtConnectPermission() && sock.getRemoteDevice() != null) {
-                                    String rn = sock.getRemoteDevice().getName();
-                                    if (rn != null && !rn.isEmpty()) name = rn;
-                                }
-                            } catch (Throwable ignored) {}
-                            final BtGuestSession sess = new BtGuestSession(sock, name);
-                            btGuests.add(sess);
-                            log("🔵 Bluetooth Guest Connected: " + name + " (Total BT: " + btGuests.size() + ")");
-                            updateHostStatusSummary();
-                            notifyState();
-                            startBtSessionReader(sess);
-                            pushBtSyncToSession(sess, true);
-                        } catch (Throwable e) {
-                            break;
-                        }
-                    }
-                }
-            }, "iPlay-BtAccept");
-            btAcceptThread.start();
-
-            btSyncPushThread = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    while (isHost && hostingBluetooth) {
-                        try { Thread.sleep(2000); } catch (InterruptedException e) { break; }
-                        if (!btGuests.isEmpty()) {
-                            pushBtSyncToAll(false);
-                        }
-                    }
-                }
-            }, "iPlay-BtSyncPulse");
-            btSyncPushThread.start();
-        } catch (Throwable e) {
-            hostingBluetooth = false;
-            log("Bluetooth server start note: " + e.getMessage());
-        }
-    }
-
-    private void startBlePresenceBeacon() {
-        if (!hasBtAdvertisePermission()) return;
-        try {
-            BluetoothAdapter adapter = getBtAdapter();
-            if (adapter == null || !adapter.isEnabled()) return;
-            bleAdvertiser = adapter.getBluetoothLeAdvertiser();
-            if (bleAdvertiser == null) return;
-            AdvertiseSettings settings = new AdvertiseSettings.Builder()
-                    .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
-                    .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
-                    .setConnectable(false)
-                    .build();
-            AdvertiseData data = new AdvertiseData.Builder()
-                    .setIncludeDeviceName(false)
-                    .addServiceUuid(new ParcelUuid(BT_SYNC_UUID))
-                    .build();
-            bleAdvCallback = new AdvertiseCallback() {
-                @Override public void onStartSuccess(AdvertiseSettings settingsInEffect) {
-                    log("🔵 BLE Beacon broadcasting iPlay Party Sync");
-                }
-            };
-            bleAdvertiser.startAdvertising(settings, data, bleAdvCallback);
-        } catch (Throwable ignored) {}
-    }
-
-    private void startBtSessionReader(final BtGuestSession sess) {
-        btSendPool.execute(new Runnable() {
+    private void startOnlineHostLoop() {
+        onlineHostPulseThread = new Thread(new Runnable() {
             @Override
             public void run() {
-                try {
-                    BufferedReader br = new BufferedReader(new InputStreamReader(sess.socket.getInputStream(), StandardCharsets.UTF_8));
-                    String line;
-                    while (isHost && sess.alive && (line = br.readLine()) != null) {
-                        if (line.startsWith("BT_PING|")) {
-                            String clientTs = line.substring(8).trim();
-                            sendBtLine(sess, "BT_PONG|" + clientTs + "|" + System.currentTimeMillis());
-                        } else if (line.startsWith("BT_REQ_TRACK|")) {
-                            int reqIdx = 0;
-                            try { reqIdx = Integer.parseInt(line.substring(13).trim()); } catch (Throwable ignored) {}
-                            sendBtTrackFile(sess, reqIdx);
-                        }
-                    }
-                } catch (Throwable ignored) {
-                } finally {
-                    sess.closeQuiet();
-                    btGuests.remove(sess);
+                while (isHost && isOnlineMode) {
+                    pushOnlineStateSync();
                     updateHostStatusSummary();
                     notifyState();
+                    try { Thread.sleep(2800); } catch (InterruptedException e) { break; }
                 }
             }
+        }, "iPlay-OnlineHost");
+        onlineHostPulseThread.start();
+    }
+
+    private void pushOnlineStateAsync() {
+        if (!isHost || !isOnlineMode) return;
+        workers.execute(new Runnable() {
+            @Override public void run() { pushOnlineStateSync(); }
         });
     }
 
-    private void sendBtLine(BtGuestSession sess, String line) {
-        if (!sess.alive) return;
-        synchronized (sess.writeLock) {
-            try {
-                sess.out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
-                sess.out.flush();
-            } catch (Throwable e) {
-                sess.closeQuiet();
-                btGuests.remove(sess);
-            }
-        }
-    }
-
-    private void pushBtSyncToAll(final boolean includeTrackNotice) {
-        for (final BtGuestSession sess : btGuests) {
-            if (!sess.alive) {
-                btGuests.remove(sess);
-                continue;
-            }
-            btSendPool.execute(new Runnable() {
-                @Override public void run() { pushBtSyncToSession(sess, includeTrackNotice); }
-            });
-        }
-    }
-
-    private void pushBtSyncToSession(BtGuestSession sess, boolean forceTrackCheck) {
-        if (!isHost || !sess.alive) return;
+    private void pushOnlineStateSync() {
+        if (!isHost || !isOnlineMode || onlineRoomCode.isEmpty()) return;
         VideoItem cur;
         synchronized (hostTracks) {
             cur = (hostIndex >= 0 && hostIndex < hostTracks.size()) ? hostTracks.get(hostIndex) : null;
         }
-        String title = (cur != null && cur.title != null ? cur.title : getCurrentTrackTitle()).replace("|", " ").replace("\n", " ");
-        String artist = (cur != null && cur.artist != null ? cur.artist : "iPlay").replace("|", " ").replace("\n", " ");
-        String line = "BT_SYNC|" + hostIndex + "|" + (isHostPlayingNow() ? "1" : "0")
-                + "|" + getCurrentHostPosMs() + "|" + System.currentTimeMillis()
-                + "|" + title + "|" + artist;
-        sendBtLine(sess, line);
-    }
-
-    private void sendBtTrackFile(BtGuestSession sess, int idx) {
-        VideoItem item;
-        synchronized (hostTracks) {
-            item = (idx >= 0 && idx < hostTracks.size()) ? hostTracks.get(idx) : null;
-        }
-        if (item == null || item.uriString == null) return;
-        Uri uri = Uri.parse(item.uriString);
-        ParcelFileDescriptor pfd = null;
-        InputStream is = null;
-        try {
-            pfd = appCtx.getContentResolver().openFileDescriptor(uri, "r");
-            long len = resolveContentLength(uri, pfd);
-            if (len <= 0) {
-                // Buffer into memory cleanly if SAF stream didn't expose length (cap 30MB)
-                InputStream tmp = pfd != null ? new FileInputStream(pfd.getFileDescriptor())
-                        : appCtx.getContentResolver().openInputStream(uri);
-                if (tmp == null) return;
-                ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                int n;
-                while ((n = tmp.read(buf)) > 0) bos.write(buf, 0, n);
-                tmp.close();
-                byte[] bytes = bos.toByteArray();
-                String ext = guessExtension(item);
-                String safeTitle = (item.title != null ? item.title : "Track").replace("|", " ").replace("\n", " ");
-                synchronized (sess.writeLock) {
-                    sess.out.write(("BT_FILE_START|" + idx + "|" + bytes.length + "|" + ext + "|" + safeTitle + "\n").getBytes(StandardCharsets.UTF_8));
-                    sess.out.write(bytes);
-                    sess.out.write("\nBT_FILE_END\n".getBytes(StandardCharsets.UTF_8));
-                    sess.out.flush();
-                }
-            } else {
-                is = pfd != null ? new FileInputStream(pfd.getFileDescriptor())
-                        : appCtx.getContentResolver().openInputStream(uri);
-                if (is == null) return;
-                String ext = guessExtension(item);
-                String safeTitle = (item.title != null ? item.title : "Track").replace("|", " ").replace("\n", " ");
-                synchronized (sess.writeLock) {
-                    sess.out.write(("BT_FILE_START|" + idx + "|" + len + "|" + ext + "|" + safeTitle + "\n").getBytes(StandardCharsets.UTF_8));
-                    byte[] buf = new byte[8192];
-                    long remaining = len;
-                    while (remaining > 0) {
-                        int n = is.read(buf, 0, (int) Math.min(buf.length, remaining));
-                        if (n <= 0) break;
-                        sess.out.write(buf, 0, n);
-                        remaining -= n;
+        String audioUrl = "";
+        if (cur != null && cur.uriString != null && !cur.uriString.isEmpty()) {
+            audioUrl = onlineUploadedUrls.get(cur.uriString);
+            if (audioUrl == null) {
+                if (onlineUploadingKeys.add(cur.uriString)) {
+                    log("☁️ Uploading song to Online Room " + onlineRoomCode + "...");
+                    String uploaded = uploadTrackOnline(cur);
+                    onlineUploadingKeys.remove(cur.uriString);
+                    if (uploaded != null && !uploaded.isEmpty()) {
+                        onlineUploadedUrls.put(cur.uriString, uploaded);
+                        audioUrl = uploaded;
+                        log("✅ Song Live in Online Room " + onlineRoomCode + "! Friends can join now.");
+                    } else {
+                        log("⚠️ Online upload busy — retrying...");
                     }
-                    while (remaining > 0) {
-                        sess.out.write(0);
-                        remaining--;
-                    }
-                    sess.out.write("\nBT_FILE_END\n".getBytes(StandardCharsets.UTF_8));
-                    sess.out.flush();
                 }
             }
-            sess.lastSentTrackIdx = idx;
-            pushBtSyncToSession(sess, false);
-        } catch (Throwable e) {
-            log("BT track send err: " + e.getMessage());
-        } finally {
-            try { if (is != null) is.close(); } catch (Throwable ignored) {}
-            try { if (pfd != null) pfd.close(); } catch (Throwable ignored) {}
         }
+        String title = cur != null && cur.title != null ? cur.title : getCurrentTrackTitle();
+        String artist = cur != null && cur.artist != null ? cur.artist : "iPlay";
+        String ext = cur != null ? guessExtension(cur) : "mp3";
+        String curKey = hostTrackKey != null ? hostTrackKey : "";
+        long srvEpoch = System.currentTimeMillis() + onlineClockDeltaMs;
+        String payload = "{"
+                + "\"host\":\"" + escJson(deviceHostName) + "\","
+                + "\"trackIndex\":" + hostIndex + ","
+                + "\"trackKey\":\"" + escJson(curKey) + "\","
+                + "\"ext\":\"" + escJson(ext) + "\","
+                + "\"title\":\"" + escJson(title) + "\","
+                + "\"artist\":\"" + escJson(artist) + "\","
+                + "\"audioUrl\":\"" + escJson(audioUrl != null ? audioUrl : "") + "\","
+                + "\"playing\":" + isHostPlayingNow() + ","
+                + "\"posMs\":" + getCurrentHostPosMs() + ","
+                + "\"epochMs\":" + srvEpoch
+                + "}";
+        if (payload.equals(onlineLastDeliveredMsg) && audioUrl != null && !audioUrl.isEmpty()) return;
+        try {
+            long[] srvClock = new long[1];
+            String resp = httpPostText(NTFY_BASE + onlineRoomCode, payload, 5000, srvClock);
+            if (resp != null && !resp.isEmpty()) {
+                onlineLastDeliveredMsg = payload;
+                if (srvClock[0] > 0) {
+                    onlineClockDeltaMs = srvClock[0] - System.currentTimeMillis();
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
-    private String guessExtension(VideoItem item) {
-        String s = ((item.title != null ? item.title : "") + " " + (item.uriString != null ? item.uriString : "")).toLowerCase(Locale.US);
-        if (s.contains(".flac")) return "flac";
-        if (s.contains(".m4a")) return "m4a";
-        if (s.contains(".ogg")) return "ogg";
-        if (s.contains(".wav")) return "wav";
-        if (s.contains(".aac")) return "aac";
-        return "mp3";
+    private String uploadTrackOnline(VideoItem item) {
+        String u = uploadToTmpFiles(item);
+        if (u != null && !u.isEmpty()) return u;
+        return uploadToCatbox(item);
+    }
+
+    private String uploadToTmpFiles(VideoItem item) {
+        return multipartUpload("https://tmpfiles.org/api/v1/upload", "file", item, null, true);
+    }
+
+    private String uploadToCatbox(VideoItem item) {
+        return multipartUpload("https://catbox.moe/user/api.php", "fileToUpload", item, "fileupload", false);
+    }
+
+    private String multipartUpload(String endpoint, String fieldName, VideoItem item,
+                                   String reqTypeVal, boolean parseTmpFilesJson) {
+        HttpURLConnection conn = null;
+        InputStream in = null;
+        ParcelFileDescriptor pfd = null;
+        try {
+            Uri uri = Uri.parse(item.uriString);
+            pfd = appCtx.getContentResolver().openFileDescriptor(uri, "r");
+            long sz = resolveContentLength(uri, pfd);
+            if (sz > 38L * 1024L * 1024L) {
+                log("Song >38MB — offline Wi-Fi recommended for huge files.");
+                return null;
+            }
+            if (pfd != null) in = new FileInputStream(pfd.getFileDescriptor());
+            else if (item.uriString.startsWith("/")) in = new FileInputStream(new File(item.uriString));
+            else if ("file".equalsIgnoreCase(uri.getScheme()) && uri.getPath() != null) in = new FileInputStream(new File(uri.getPath()));
+            if (in == null) in = appCtx.getContentResolver().openInputStream(uri);
+            if (in == null) return null;
+
+            String boundary = "----iPlayParty" + System.currentTimeMillis();
+            String ext = guessExtension(item);
+            String fname = "iplay_track." + ext;
+
+            conn = (HttpURLConnection) new URL(endpoint).openConnection();
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(7000);
+            conn.setReadTimeout(45000);
+            conn.setRequestMethod("POST");
+            conn.setChunkedStreamingMode(16384);
+            conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+            conn.setRequestProperty("User-Agent", "iPlay/9.3");
+
+            try (DataOutputStream dos = new DataOutputStream(conn.getOutputStream())) {
+                if (reqTypeVal != null) {
+                    dos.writeBytes("--" + boundary + "\r\n");
+                    dos.writeBytes("Content-Disposition: form-data; name=\"reqtype\"\r\n\r\n");
+                    dos.writeBytes(reqTypeVal + "\r\n");
+                }
+                dos.writeBytes("--" + boundary + "\r\n");
+                dos.writeBytes("Content-Disposition: form-data; name=\"" + fieldName + "\"; filename=\"" + fname + "\"\r\n");
+                dos.writeBytes("Content-Type: " + detectAudioMime(item) + "\r\n\r\n");
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    dos.write(buf, 0, n);
+                }
+                dos.writeBytes("\r\n--" + boundary + "--\r\n");
+                dos.flush();
+            }
+
+            int code = conn.getResponseCode();
+            if (code >= 200 && code < 300) {
+                BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
+                String ln;
+                while ((ln = br.readLine()) != null) sb.append(ln);
+                br.close();
+                String resp = sb.toString().trim();
+                if (parseTmpFilesJson) {
+                    String rawUrl = extractJsonString(resp, "url");
+                    if (rawUrl.contains("tmpfiles.org/") && !rawUrl.contains("/dl/")) {
+                        rawUrl = rawUrl.replaceFirst("tmpfiles\\.org/", "tmpfiles.org/dl/");
+                    }
+                    return rawUrl.startsWith("http") ? rawUrl : null;
+                } else {
+                    return resp.startsWith("http") ? resp : null;
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            try { if (in != null) in.close(); } catch (Throwable ignored) {}
+            try { if (pfd != null) pfd.close(); } catch (Throwable ignored) {}
+            if (conn != null) try { conn.disconnect(); } catch (Throwable ignored) {}
+        }
+        return null;
+    }
+
+    public void joinOnlineRoom(final String code) {
+        final String cleanCode = code != null ? code.replaceAll("[^0-9A-Za-z]", "") : "";
+        if (cleanCode.isEmpty()) return;
+        stopAll();
+        activeInstance = this;
+        isGuest = true;
+        isHost = false;
+        isOnlineMode = true;
+        onlineRoomCode = cleanCode;
+        guestLoadedIndex = -999;
+        guestLoadedTrackKey = "";
+        guestDownloadingTrackKey = "";
+        guestPrepared = false;
+        lastSeekCorrectMs = 0L;
+        statusText = "🌐 Connecting Online Room " + cleanCode + "...";
+        notifyState();
+
+        onlineGuestPollThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                while (isGuest && isOnlineMode) {
+                    try {
+                        long[] srvClock = new long[1];
+                        String body = httpGetWithServerTime(
+                                NTFY_BASE + cleanCode + "/json?since=20m&poll=1", 4000, srvClock);
+                        if (srvClock[0] > 0) {
+                            onlineClockDeltaMs = srvClock[0] - System.currentTimeMillis();
+                        }
+                        if (body != null && !body.isEmpty()) {
+                            String latestMsg = extractLastNtfyMessage(body);
+                            if (latestMsg != null && !latestMsg.isEmpty()) {
+                                applyOnlineSyncJson(latestMsg);
+                            } else {
+                                mainHandler.post(new Runnable() {
+                                    @Override public void run() {
+                                        if (!isGuest || !isOnlineMode) return;
+                                        statusText = "🌐 Room " + cleanCode + " Joined • Waiting for Host song…";
+                                        notifyState();
+                                    }
+                                });
+                            }
+                        }
+                    } catch (Throwable e) {
+                        log("Online room waiting (" + cleanCode + "): " + e.getMessage());
+                    }
+                    try { Thread.sleep(1600); } catch (InterruptedException e) { break; }
+                }
+            }
+        }, "iPlay-OnlineGuest");
+        onlineGuestPollThread.start();
+    }
+
+    private String extractLastNtfyMessage(String ndjson) {
+        String last = null;
+        String[] lines = ndjson.split("[\\r\\n]+");
+        for (String line : lines) {
+            if (line.contains("\"event\":\"message\"") && line.contains("\"message\":\"")) {
+                String unescaped = extractJsonString(line, "message");
+                if (!unescaped.isEmpty() && unescaped.contains("\"title\"")) {
+                    last = unescaped.replace("\\\\", "\\");
+                }
+            }
+        }
+        return last;
+    }
+
+    private void applyOnlineSyncJson(String json) {
+        final int idx = (int) extractJsonLong(json, "trackIndex");
+        final String trackKey = extractJsonString(json, "trackKey");
+        final String trackExt = extractJsonString(json, "ext");
+        final String audioUrl = extractJsonString(json, "audioUrl");
+        final boolean playing = json.contains("\"playing\":true");
+        final long hostPos = extractJsonLong(json, "posMs");
+        final long hostEpoch = extractJsonLong(json, "epochMs");
+        final String title = extractJsonString(json, "title");
+        final String hostName = extractJsonString(json, "host");
+        guestTrackTitle = title;
+
+        if (audioUrl == null || !audioUrl.startsWith("http")) {
+            mainHandler.post(new Runnable() {
+                @Override public void run() {
+                    if (!isGuest || !isOnlineMode) return;
+                    statusText = "🌐 Online (" + (hostName.isEmpty() ? onlineRoomCode : hostName)
+                            + "): Preparing " + (title.isEmpty() ? "song…" : title + "…");
+                    notifyState();
+                }
+            });
+            return;
+        }
+
+        final String effectiveKey = (trackKey != null && !trackKey.isEmpty()) ? trackKey : String.valueOf(audioUrl.hashCode());
+        guestHostPlaying = playing;
+        guestHostPosMs = hostPos;
+        guestHostEpochMs = hostEpoch;
+
+        long localEstAtHostEpoch = hostEpoch - onlineClockDeltaMs;
+        long elapsedSinceSample = Math.max(0, System.currentTimeMillis() - localEstAtHostEpoch);
+        final long expectedPosMs = playing ? (hostPos + elapsedSinceSample) : hostPos;
+
+        if (!effectiveKey.equals(guestLoadedTrackKey)) {
+            if (!effectiveKey.equals(guestDownloadingTrackKey)) {
+                guestDownloadingTrackKey = effectiveKey;
+                final String safeExt = (trackExt != null && !trackExt.isEmpty()) ? trackExt.replaceAll("[^a-zA-Z0-9]", "") : "mp3";
+                mainHandler.post(new Runnable() {
+                    @Override public void run() {
+                        if (!isGuest || !isOnlineMode) return;
+                        statusText = "⏬ Downloading Online Track: " + title + "...";
+                        notifyState();
+                    }
+                });
+                workers.execute(new Runnable() {
+                    @Override public void run() {
+                        String playableUri = downloadTrackToCache(audioUrl, "online_" + effectiveKey, safeExt);
+                        if (playableUri == null) playableUri = audioUrl;
+                        if (!isGuest || !isOnlineMode || !effectiveKey.equals(guestDownloadingTrackKey)) return;
+                        long localEst2 = guestHostEpochMs - onlineClockDeltaMs;
+                        long el2 = Math.max(0, System.currentTimeMillis() - localEst2);
+                        final long posNow = guestHostPlaying ? (guestHostPosMs + el2) : guestHostPosMs;
+                        final boolean playNow = guestHostPlaying;
+                        final String finalUri = playableUri;
+                        mainHandler.post(new Runnable() {
+                            @Override public void run() {
+                                if (!isGuest || !isOnlineMode) return;
+                                guestLoadedIndex = idx;
+                                guestLoadedTrackKey = effectiveKey;
+                                guestDownloadingTrackKey = "";
+                                guestPrepared = false;
+                                lastSeekCorrectMs = System.currentTimeMillis();
+                                startGuestPlayer(finalUri, posNow, playNow);
+                                statusText = "🌐 Online Synced (" + hostName + "): " + title;
+                                notifyState();
+                            }
+                        });
+                    }
+                });
+            }
+            return;
+        }
+
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!isGuest || !isOnlineMode) return;
+                syncGuestPlayerPosition(playing, expectedPosMs, "🌐 Online Sync (" + hostName + "): " + title);
+            }
+        });
     }
 
     // =========================================================================
-    //  GUEST DISCOVERY (Wi-Fi MulticastLock + UDP + Active DHCP Gateway Probe)
+    //  OFFLINE WI-FI DISCOVERY (UDP + Hotspot Gateway + 24-Thread /24 Scanner)
     // =========================================================================
 
     public void startDiscovery() {
@@ -1224,7 +1244,7 @@ public class PartySyncManager {
                                 String name = p.length > 2 ? p[2] : "iPlay Host";
                                 String song = p.length > 3 ? p[3] : "";
                                 String ip = pkt.getAddress().getHostAddress();
-                                if (ip != null && !ip.equals(getLocalIpAddress())) {
+                                if (ip != null && isPrivateLanIp(ip) && !ip.equals(getLocalIpAddress())) {
                                     discoveredMap.put(ip, new DiscoveredHost(ip, port, name, song, System.currentTimeMillis()));
                                     notifyHosts();
                                 }
@@ -1233,8 +1253,7 @@ public class PartySyncManager {
                             pruneOldHosts();
                         }
                     }
-                } catch (Throwable e) {
-                    log("UDP discovery note: " + e.getMessage());
+                } catch (Throwable ignored) {
                 } finally {
                     if (sock != null) sock.close();
                 }
@@ -1242,7 +1261,6 @@ public class PartySyncManager {
         }, "iPlay-UdpDiscover");
         udpListenThread.start();
 
-        // Active HTTP /sync gateway + /24 subnet scanner: ensures Guests find Hosts on Hotspots AND routers even if UDP is blocked
         gatewayProbeThread = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -1257,12 +1275,11 @@ public class PartySyncManager {
                             if (ip == null || ip.equals(selfIp)) continue;
                             probeSyncEndpoint(ip, 450);
                         }
-                        // Scan local /24 subnet on cycle 0, 2, 4... so same-Wi-Fi phones find each other in <1s
-                        if ((cycle % 2 == 0) && selfIp != null && !selfIp.equals("192.168.43.1")) {
+                        if ((cycle % 2 == 0) && selfIp != null && isPrivateLanIp(selfIp)) {
                             int dot = selfIp.lastIndexOf('.');
                             if (dot > 0) {
                                 final String prefix = selfIp.substring(0, dot + 1);
-                                final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(253);
+                                final CountDownLatch latch = new CountDownLatch(253);
                                 for (int hostNum = 1; hostNum <= 254; hostNum++) {
                                     final String cand = prefix + hostNum;
                                     if (cand.equals(selfIp) || gateways.contains(cand)) {
@@ -1272,18 +1289,15 @@ public class PartySyncManager {
                                     try {
                                         scanPool.execute(new Runnable() {
                                             @Override public void run() {
-                                                try {
-                                                    if (discovering) probeSyncEndpoint(cand, 240);
-                                                } finally {
-                                                    latch.countDown();
-                                                }
+                                                try { if (discovering) probeSyncEndpoint(cand, 220); }
+                                                finally { latch.countDown(); }
                                             }
                                         });
                                     } catch (Throwable ignored) {
                                         latch.countDown();
                                     }
                                 }
-                                try { latch.await(1800, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Throwable ignored) {}
+                                try { latch.await(1600, TimeUnit.MILLISECONDS); } catch (Throwable ignored) {}
                             }
                         }
                         cycle++;
@@ -1318,15 +1332,16 @@ public class PartySyncManager {
         try {
             ConnectivityManager cm = (ConnectivityManager) appCtx.getSystemService(Context.CONNECTIVITY_SERVICE);
             if (cm != null && Build.VERSION.SDK_INT >= 23) {
-                Network net = cm.getActiveNetwork();
-                if (net != null) {
+                for (Network net : cm.getAllNetworks()) {
+                    NetworkCapabilities nc = cm.getNetworkCapabilities(net);
+                    if (nc == null || !nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
                     LinkProperties lp = cm.getLinkProperties(net);
-                    if (lp != null) {
-                        for (RouteInfo ri : lp.getRoutes()) {
-                            InetAddress gw = ri.getGateway();
-                            if (gw instanceof Inet4Address && !gw.isAnyLocalAddress() && !gw.isLoopbackAddress()) {
-                                ips.add(gw.getHostAddress());
-                            }
+                    if (lp == null) continue;
+                    for (RouteInfo ri : lp.getRoutes()) {
+                        InetAddress gw = ri.getGateway();
+                        if (gw instanceof Inet4Address && !gw.isAnyLocalAddress()
+                                && !gw.isLoopbackAddress() && isPrivateLanIp(gw.getHostAddress())) {
+                            ips.add(gw.getHostAddress());
                         }
                     }
                 }
@@ -1336,19 +1351,20 @@ public class PartySyncManager {
                 DhcpInfo dhcp = wm.getDhcpInfo();
                 if (dhcp != null && dhcp.gateway != 0) {
                     int gw = dhcp.gateway;
-                    ips.add(String.format(Locale.US, "%d.%d.%d.%d",
-                            (gw & 0xff), (gw >> 8 & 0xff), (gw >> 16 & 0xff), (gw >> 24 & 0xff)));
+                    String s = String.format(Locale.US, "%d.%d.%d.%d",
+                            (gw & 0xff), (gw >> 8 & 0xff), (gw >> 16 & 0xff), (gw >> 24 & 0xff));
+                    if (isPrivateLanIp(s)) ips.add(s);
                 }
             }
         } catch (Throwable ignored) {}
         String selfIp = getLocalIpAddress();
-        if (selfIp != null) {
+        if (selfIp != null && isPrivateLanIp(selfIp)) {
             int dot = selfIp.lastIndexOf('.');
-            if (dot > 0) ips.add(selfIp.substring(0, dot + 1) + "1"); // Hotspot owner is almost always .1
+            if (dot > 0) ips.add(selfIp.substring(0, dot + 1) + "1");
         }
-        ips.add("192.168.43.1");  // Standard Android Portable Hotspot
-        ips.add("192.168.137.1"); // Windows / Share hotspot
-        ips.add("192.168.49.1");  // Wi-Fi Direct group owner
+        ips.add("192.168.43.1");
+        ips.add("192.168.137.1");
+        ips.add("192.168.49.1");
         return ips;
     }
 
@@ -1393,23 +1409,32 @@ public class PartySyncManager {
     }
 
     // =========================================================================
-    //  GUEST JOIN: WI-FI / HOTSPOT
+    //  OFFLINE WI-FI GUEST JOIN
     // =========================================================================
 
-    public void joinHost(final String hostIp, final int port) {
+    public void joinHost(final String hostIpOrUrl, final int port) {
+        String cleanIp = hostIpOrUrl != null ? hostIpOrUrl.trim() : "";
+        if (cleanIp.startsWith("http://")) cleanIp = cleanIp.substring(7);
+        else if (cleanIp.startsWith("https://")) cleanIp = cleanIp.substring(8);
+        int slash = cleanIp.indexOf('/');
+        if (slash > 0) cleanIp = cleanIp.substring(0, slash);
+        int colon = cleanIp.indexOf(':');
+        if (colon > 0) cleanIp = cleanIp.substring(0, colon);
+        if (cleanIp.isEmpty()) return;
+
         stopAll();
         activeInstance = this;
         isGuest = true;
-        isBluetoothGuest = false;
         isHost = false;
-        guestHostIp = hostIp;
+        isOnlineMode = false;
+        guestHostIp = cleanIp;
         guestHostPort = port > 0 ? port : HTTP_PORT;
         guestLoadedIndex = -999;
         guestLoadedTrackKey = "";
         guestDownloadingTrackKey = "";
         guestPrepared = false;
         lastSeekCorrectMs = 0L;
-        statusText = "Connecting Wi-Fi to " + hostIp + "...";
+        statusText = "📶 Connecting Wi-Fi to " + cleanIp + "...";
         notifyState();
 
         guestPollThread = new Thread(new Runnable() {
@@ -1417,7 +1442,7 @@ public class PartySyncManager {
             public void run() {
                 calibrateClockOffsetWifi();
                 long lastCalibMs = System.currentTimeMillis();
-                while (isGuest && !isBluetoothGuest) {
+                while (isGuest && !isOnlineMode) {
                     try {
                         if (System.currentTimeMillis() - lastCalibMs > 8000) {
                             calibrateClockOffsetWifi();
@@ -1428,7 +1453,7 @@ public class PartySyncManager {
                             applyHostSyncJsonWifi(json);
                         }
                     } catch (Throwable e) {
-                        log("Wi-Fi waiting for host (" + guestHostIp + "): " + e.getMessage());
+                        log("Wi-Fi waiting (" + guestHostIp + "): " + e.getMessage());
                     }
                     try { Thread.sleep(1100); } catch (InterruptedException e) { break; }
                 }
@@ -1465,9 +1490,9 @@ public class PartySyncManager {
         if (trackUrl == null || trackUrl.isEmpty()) {
             mainHandler.post(new Runnable() {
                 @Override public void run() {
-                    if (!isGuest || isBluetoothGuest) return;
+                    if (!isGuest || isOnlineMode) return;
                     statusText = "🟢 Connected to " + (hostName.isEmpty() ? guestHostIp : hostName)
-                            + " • Waiting for song…";
+                            + " • Host ke song play hone ka wait kar raha hai…";
                     notifyState();
                 }
             });
@@ -1475,7 +1500,6 @@ public class PartySyncManager {
         }
 
         final String effectiveKey = (trackKey != null && !trackKey.isEmpty()) ? trackKey : String.valueOf(idx);
-        guestTargetIdx = idx;
         guestHostPlaying = playing;
         guestHostPosMs = hostPos;
         guestHostEpochMs = hostEpoch;
@@ -1491,16 +1515,16 @@ public class PartySyncManager {
                 final String safeExt = (trackExt != null && !trackExt.isEmpty()) ? trackExt.replaceAll("[^a-zA-Z0-9]", "") : "mp3";
                 mainHandler.post(new Runnable() {
                     @Override public void run() {
-                        if (!isGuest || isBluetoothGuest) return;
+                        if (!isGuest || isOnlineMode) return;
                         statusText = "⏬ Loading from " + hostName + ": " + title + "...";
                         notifyState();
                     }
                 });
-                httpWorkers.execute(new Runnable() {
+                workers.execute(new Runnable() {
                     @Override public void run() {
-                        String playableUri = downloadTrackToCache(httpTrackUrl, effectiveKey, safeExt);
+                        String playableUri = downloadTrackToCache(httpTrackUrl, "wifi_" + effectiveKey, safeExt);
                         if (playableUri == null) playableUri = httpTrackUrl;
-                        if (!isGuest || isBluetoothGuest || !effectiveKey.equals(guestDownloadingTrackKey)) return;
+                        if (!isGuest || isOnlineMode || !effectiveKey.equals(guestDownloadingTrackKey)) return;
                         long localEst2 = guestHostEpochMs - clockOffsetMs;
                         long el2 = Math.max(0, System.currentTimeMillis() - localEst2);
                         final long posNow = guestHostPlaying ? (guestHostPosMs + el2) : guestHostPosMs;
@@ -1508,7 +1532,7 @@ public class PartySyncManager {
                         final String finalUri = playableUri;
                         mainHandler.post(new Runnable() {
                             @Override public void run() {
-                                if (!isGuest || isBluetoothGuest) return;
+                                if (!isGuest || isOnlineMode) return;
                                 guestLoadedIndex = idx;
                                 guestLoadedTrackKey = effectiveKey;
                                 guestDownloadingTrackKey = "";
@@ -1528,26 +1552,27 @@ public class PartySyncManager {
         mainHandler.post(new Runnable() {
             @Override
             public void run() {
-                if (!isGuest || isBluetoothGuest) return;
+                if (!isGuest || isOnlineMode) return;
                 syncGuestPlayerPosition(playing, expectedPosMs, "🟢 Wi-Fi Sync (" + hostName + "): " + title);
             }
         });
     }
 
     private String downloadTrackToCache(String urlStr, String key, String ext) {
-        java.net.HttpURLConnection conn = null;
-        File outFile = new File(appCtx.getCacheDir(), "iplay_wifi_" + key.replaceAll("[^a-zA-Z0-9_]", "_") + "." + ext);
+        HttpURLConnection conn = null;
+        File outFile = new File(appCtx.getCacheDir(), "iplay_party_" + key.replaceAll("[^a-zA-Z0-9_]", "_") + "." + ext);
         if (outFile.exists() && outFile.length() > 16384) {
             return Uri.fromFile(outFile).toString();
         }
         synchronized (wifiDownloadLock) {
             try {
-                conn = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
-                conn.setConnectTimeout(3500);
-                conn.setReadTimeout(8000);
+                conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(20000);
                 if (conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) return null;
                 long len = conn.getContentLengthLong();
-                if (len > 38L * 1024L * 1024L) return null; // Stream huge lossless/long files directly
+                if (len > 38L * 1024L * 1024L) return null;
                 File tmp = new File(appCtx.getCacheDir(), "tmp_" + outFile.getName());
                 try (InputStream in = new BufferedInputStream(conn.getInputStream(), 32768);
                      FileOutputStream fos = new FileOutputStream(tmp)) {
@@ -1555,7 +1580,7 @@ public class PartySyncManager {
                     long total = 0;
                     int n;
                     while ((n = in.read(buf)) > 0) {
-                        if (!isGuest || isBluetoothGuest) return null;
+                        if (!isGuest) return null;
                         fos.write(buf, 0, n);
                         total += n;
                         if (total > 38L * 1024L * 1024L) return null;
@@ -1575,224 +1600,8 @@ public class PartySyncManager {
     }
 
     // =========================================================================
-    //  GUEST JOIN: BLUETOOTH MULTI-PHONE RFCOMM
+    //  GUEST LOCK-STEP AUDIO PLAYER
     // =========================================================================
-
-    public void joinBluetoothHost(final BluetoothDevice device) {
-        if (device == null) return;
-        if (!hasBtConnectPermission()) {
-            log("Bluetooth permission chahiye!");
-            return;
-        }
-        stopAll();
-        activeInstance = this;
-        isGuest = true;
-        isBluetoothGuest = true;
-        isHost = false;
-        guestLoadedIndex = -999;
-        guestDownloadingIndex = -999;
-        guestPrepared = false;
-        btCachedTrackPaths.clear();
-
-        String dName = "Host Phone";
-        try {
-            String n = device.getName();
-            if (n != null && !n.isEmpty()) dName = n;
-        } catch (SecurityException ignored) {}
-        guestHostBtName = dName;
-        statusText = "🔵 Connecting Bluetooth to " + guestHostBtName + "...";
-        notifyState();
-
-        btGuestReadThread = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    BluetoothAdapter adapter = getBtAdapter();
-                    try {
-                        if (adapter != null && hasBtScanPermission() && adapter.isDiscovering()) {
-                            adapter.cancelDiscovery();
-                        }
-                    } catch (Throwable ignored) {}
-
-                    btGuestSocket = device.createInsecureRfcommSocketToServiceRecord(BT_SYNC_UUID);
-                    btGuestSocket.connect();
-                    btGuestOut = btGuestSocket.getOutputStream();
-                    log("🔵 Bluetooth Connected to " + guestHostBtName + "!");
-
-                    startBtGuestPingLoop();
-
-                    DataInputStream dis = new DataInputStream(new BufferedInputStream(btGuestSocket.getInputStream(), 16384));
-                    while (isGuest && isBluetoothGuest && btGuestSocket.isConnected()) {
-                        String line = readAsciiLine(dis);
-                        if (line == null) break;
-                        if (line.isEmpty()) continue;
-
-                        if (line.startsWith("BT_PONG|")) {
-                            String[] p = line.split("\\|");
-                            if (p.length >= 3) {
-                                long sent = safeParseLong(p[1], System.currentTimeMillis());
-                                long hostNow = safeParseLong(p[2], System.currentTimeMillis());
-                                long now = System.currentTimeMillis();
-                                long rtt = Math.max(0, now - sent);
-                                clockOffsetMs = hostNow - (sent + rtt / 2);
-                            }
-                        } else if (line.startsWith("BT_SYNC|")) {
-                            handleBtSyncMessage(line);
-                        } else if (line.startsWith("BT_FILE_START|")) {
-                            receiveBtTrackFile(line, dis);
-                        }
-                    }
-                } catch (Throwable e) {
-                    log("Bluetooth connection ended: " + e.getMessage());
-                    statusText = "Bluetooth disconnected (" + e.getMessage() + ")";
-                } finally {
-                    mainHandler.post(new Runnable() {
-                        @Override public void run() { notifyState(); }
-                    });
-                }
-            }
-        }, "iPlay-BtGuestRead");
-        btGuestReadThread.start();
-    }
-
-    private void startBtGuestPingLoop() {
-        btGuestPingThread = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                while (isGuest && isBluetoothGuest && btGuestSocket != null && btGuestSocket.isConnected()) {
-                    sendBtGuestLine("BT_PING|" + System.currentTimeMillis());
-                    try { Thread.sleep(2500); } catch (InterruptedException e) { break; }
-                }
-            }
-        }, "iPlay-BtGuestPing");
-        btGuestPingThread.start();
-    }
-
-    private void sendBtGuestLine(String line) {
-        synchronized (btGuestWriteLock) {
-            try {
-                if (btGuestOut != null) {
-                    btGuestOut.write((line + "\n").getBytes(StandardCharsets.UTF_8));
-                    btGuestOut.flush();
-                }
-            } catch (Throwable ignored) {}
-        }
-    }
-
-    private void handleBtSyncMessage(String line) {
-        String[] p = line.split("\\|", 7);
-        if (p.length < 5) return;
-        final int idx = safeParseInt(p[1], 0);
-        final boolean playing = "1".equals(p[2]);
-        final long hostPos = safeParseLong(p[3], 0L);
-        final long hostEpoch = safeParseLong(p[4], System.currentTimeMillis());
-        final String title = p.length > 5 ? p[5] : "Music";
-        final String artist = p.length > 6 ? p[6] : "iPlay";
-
-        guestTargetIdx = idx;
-        guestHostPlaying = playing;
-        guestHostPosMs = hostPos;
-        guestHostEpochMs = hostEpoch;
-        guestTrackTitle = title;
-        guestTrackArtist = artist;
-
-        final String cachedPath = btCachedTrackPaths.get(idx);
-        if (cachedPath == null || !new File(cachedPath).exists()) {
-            if (guestDownloadingIndex != idx) {
-                guestDownloadingIndex = idx;
-                statusText = "🔵 Receiving Bluetooth song: " + title + "...";
-                sendBtGuestLine("BT_REQ_TRACK|" + idx);
-                mainHandler.post(new Runnable() {
-                    @Override public void run() { notifyState(); }
-                });
-            }
-            return;
-        }
-
-        long localEst = hostEpoch - clockOffsetMs;
-        long elapsed = Math.max(0L, System.currentTimeMillis() - localEst);
-        final long expectedPosMs = playing ? (hostPos + elapsed) : hostPos;
-
-        mainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                if (!isGuest || !isBluetoothGuest) return;
-                if (idx != guestLoadedIndex) {
-                    guestLoadedIndex = idx;
-                    guestPrepared = false;
-                    startGuestPlayer(Uri.fromFile(new File(cachedPath)).toString(), expectedPosMs, playing);
-                    statusText = "🔵 BT Synced (" + guestHostBtName + "): " + title;
-                    notifyState();
-                    return;
-                }
-                syncGuestPlayerPosition(playing, expectedPosMs, "🔵 BT Sync (" + guestHostBtName + "): " + title);
-            }
-        });
-    }
-
-    private void receiveBtTrackFile(String headerLine, DataInputStream dis) throws IOException {
-        String[] p = headerLine.split("\\|", 5);
-        if (p.length < 4) return;
-        final int idx = safeParseInt(p[1], 0);
-        final long len = safeParseLong(p[2], 0);
-        String ext = p[3].replaceAll("[^a-zA-Z0-9]", "");
-        if (ext.isEmpty()) ext = "mp3";
-        final String title = p.length > 4 ? p[4] : "Synced Track";
-
-        File outFile = new File(appCtx.getCacheDir(), "iplay_bt_party_" + idx + "." + ext);
-        FileOutputStream fos = new FileOutputStream(outFile);
-        try {
-            byte[] buf = new byte[8192];
-            long remaining = len;
-            while (remaining > 0) {
-                int toRead = (int) Math.min(buf.length, remaining);
-                int n = dis.read(buf, 0, toRead);
-                if (n <= 0) throw new IOException("EOF during BT transfer");
-                fos.write(buf, 0, n);
-                remaining -= n;
-            }
-            fos.flush();
-        } finally {
-            fos.close();
-        }
-
-        btCachedTrackPaths.put(idx, outFile.getAbsolutePath());
-        guestDownloadingIndex = -999;
-        log("🔵 Bluetooth Track Ready: " + title + " (" + (len / 1024) + " KB)");
-
-        if (idx == guestTargetIdx) {
-            long localEst = guestHostEpochMs - clockOffsetMs;
-            long elapsed = Math.max(0L, System.currentTimeMillis() - localEst);
-            final long expectedPosMs = guestHostPlaying ? (guestHostPosMs + elapsed) : guestHostPosMs;
-            final boolean playNow = guestHostPlaying;
-            mainHandler.post(new Runnable() {
-                @Override
-                public void run() {
-                    if (!isGuest || !isBluetoothGuest) return;
-                    guestLoadedIndex = idx;
-                    guestPrepared = false;
-                    startGuestPlayer(Uri.fromFile(outFile).toString(), expectedPosMs, playNow);
-                    statusText = "🔵 BT Synced (" + guestHostBtName + "): " + title;
-                    notifyState();
-                }
-            });
-        }
-    }
-
-    private String readAsciiLine(DataInputStream dis) throws IOException {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream(128);
-        int b;
-        while ((b = dis.read()) != -1) {
-            if (b == '\n') break;
-            if (b != '\r') bos.write(b);
-        }
-        if (b == -1 && bos.size() == 0) return null;
-        return new String(bos.toByteArray(), StandardCharsets.UTF_8);
-    }
-
-    // -------------------------------------------------------------------------
-    // Guest Shared Lock-Step UniversalPlayer
-    // -------------------------------------------------------------------------
 
     private void startGuestPlayer(String mediaUrl, final long initialPosMs, final boolean shouldPlay) {
         releaseGuestPlayer();
@@ -1829,8 +1638,9 @@ public class PartySyncManager {
         } else if (playing) {
             long actual = guestPlayer.getCurrentPosition();
             long drift = actual - expectedPosMs;
-            if (Math.abs(drift) > 450 && (now - lastSeekCorrectMs) > 4000) {
-                guestPlayer.seekTo((int) Math.max(0, expectedPosMs + 40));
+            long threshold = isOnlineMode ? 850L : 450L;
+            if (Math.abs(drift) > threshold && (now - lastSeekCorrectMs) > 4000) {
+                guestPlayer.seekTo((int) Math.max(0, expectedPosMs + (isOnlineMode ? 120 : 40)));
                 lastSeekCorrectMs = now;
             }
             statusText = activeBadge + " (" + (drift >= 0 ? "+" : "") + drift + "ms)";
@@ -1846,44 +1656,21 @@ public class PartySyncManager {
         }
     }
 
-    // =========================================================================
-    //  STOP & CLEANUP
-    // =========================================================================
-
     public void stopAll() {
         isHost = false;
         isGuest = false;
-        isBluetoothGuest = false;
-        hostingBluetooth = false;
+        isOnlineMode = false;
+        onlineRoomCode = "";
+        onlineLastDeliveredMsg = "";
         stopDiscovery();
 
         if (udpBeaconThread != null) { udpBeaconThread.interrupt(); udpBeaconThread = null; }
         if (guestPollThread != null) { guestPollThread.interrupt(); guestPollThread = null; }
-        if (btAcceptThread != null) { btAcceptThread.interrupt(); btAcceptThread = null; }
-        if (btSyncPushThread != null) { btSyncPushThread.interrupt(); btSyncPushThread = null; }
-        if (btGuestReadThread != null) { btGuestReadThread.interrupt(); btGuestReadThread = null; }
-        if (btGuestPingThread != null) { btGuestPingThread.interrupt(); btGuestPingThread = null; }
+        if (onlineHostPulseThread != null) { onlineHostPulseThread.interrupt(); onlineHostPulseThread = null; }
+        if (onlineGuestPollThread != null) { onlineGuestPollThread.interrupt(); onlineGuestPollThread = null; }
 
         try { if (serverSocket != null) serverSocket.close(); } catch (Throwable ignored) {}
         serverSocket = null;
-
-        try { if (btServerSocket != null) btServerSocket.close(); } catch (Throwable ignored) {}
-        btServerSocket = null;
-
-        try {
-            if (bleAdvertiser != null && bleAdvCallback != null && hasBtAdvertisePermission()) {
-                bleAdvertiser.stopAdvertising(bleAdvCallback);
-            }
-        } catch (Throwable ignored) {}
-        bleAdvertiser = null;
-        bleAdvCallback = null;
-
-        for (BtGuestSession s : btGuests) s.closeQuiet();
-        btGuests.clear();
-
-        try { if (btGuestSocket != null) btGuestSocket.close(); } catch (Throwable ignored) {}
-        btGuestSocket = null;
-        btGuestOut = null;
 
         releaseGuestPlayer();
         wifiGuestsLastSeen.clear();
@@ -1892,13 +1679,23 @@ public class PartySyncManager {
         guestDownloadingTrackKey = "";
         hostTrackKey = "";
         lastSeekCorrectMs = 0L;
-        statusText = "Stopped";
+        statusText = "Ready to Share Music";
         notifyState();
     }
 
     // =========================================================================
     //  HELPERS
     // =========================================================================
+
+    private String guessExtension(VideoItem item) {
+        String s = ((item.title != null ? item.title : "") + " " + (item.uriString != null ? item.uriString : "")).toLowerCase(Locale.US);
+        if (s.contains(".flac")) return "flac";
+        if (s.contains(".m4a")) return "m4a";
+        if (s.contains(".ogg")) return "ogg";
+        if (s.contains(".wav")) return "wav";
+        if (s.contains(".aac")) return "aac";
+        return "mp3";
+    }
 
     private void notifyState() {
         if (listener == null) return;
@@ -1923,7 +1720,7 @@ public class PartySyncManager {
     }
 
     private static String httpGet(String urlStr, int timeoutMs) throws IOException {
-        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         conn.setConnectTimeout(timeoutMs);
         conn.setReadTimeout(timeoutMs);
         conn.setRequestMethod("GET");
@@ -1940,12 +1737,61 @@ public class PartySyncManager {
         }
     }
 
+    private static String httpGetWithServerTime(String urlStr, int timeoutMs, long[] serverEpochOut) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        conn.setConnectTimeout(timeoutMs);
+        conn.setReadTimeout(timeoutMs);
+        conn.setRequestMethod("GET");
+        conn.setRequestProperty("User-Agent", "iPlay/9.3");
+        try {
+            if (conn.getResponseCode() != 200) return null;
+            long hdrDate = conn.getDate();
+            if (hdrDate > 0 && serverEpochOut != null) serverEpochOut[0] = hdrDate;
+            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line).append('\n');
+            br.close();
+            return sb.toString();
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static String httpPostText(String urlStr, String body, int timeoutMs, long[] serverEpochOut) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        conn.setDoOutput(true);
+        conn.setConnectTimeout(timeoutMs);
+        conn.setReadTimeout(timeoutMs);
+        conn.setRequestMethod("POST");
+        conn.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
+        conn.setRequestProperty("User-Agent", "iPlay/9.3");
+        try {
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(bytes);
+                os.flush();
+            }
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) return null;
+            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            String ln;
+            while ((ln = br.readLine()) != null) sb.append(ln);
+            br.close();
+            String resp = sb.toString();
+            long tSec = extractJsonLong(resp, "time");
+            if (tSec > 0 && serverEpochOut != null) serverEpochOut[0] = tSec * 1000L;
+            return resp;
+        } finally {
+            conn.disconnect();
+        }
+    }
+
     private static void sendTextResponse(OutputStream out, String status, String ctype, String body) throws IOException {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        String hdr = "HTTP/1.1 " + status + "\r\n"
-                + "Content-Type: " + ctype + "; charset=utf-8\r\n"
-                + "Content-Length: " + bytes.length + "\r\n"
-                + "Connection: close\r\n\r\n";
+        String hdr = "HTTP/1.1 " + status + "\r\nContent-Type: " + ctype
+                + "; charset=utf-8\r\nContent-Length: " + bytes.length + "\r\nConnection: close\r\n\r\n";
         out.write(hdr.getBytes(StandardCharsets.US_ASCII));
         out.write(bytes);
     }
@@ -1995,9 +1841,5 @@ public class PartySyncManager {
 
     private static int safeParseInt(String s, int def) {
         try { return Integer.parseInt(s.trim()); } catch (Throwable ignored) { return def; }
-    }
-
-    private static long safeParseLong(String s, long def) {
-        try { return Long.parseLong(s.trim()); } catch (Throwable ignored) { return def; }
     }
 }
