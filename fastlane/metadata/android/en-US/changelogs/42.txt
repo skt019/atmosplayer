@@ -1,0 +1,4 @@
+iPlay v8.9:
+- Fixed IPTV stream User-Agent & Referrer playback in LibVLC + faster Android MediaPlayer HTTP fallback so protected channels (103.175.73.12, News18, TimesNow, etc.) play cleanly instead of 403 errors.
+- Shows all 1,268 uploaded channels by default + quick 'All Channels (1268)' chip inside IPTV tab.
+- Keeps IPTV-only resolution switcher, Auto-Sync Music Share & Private PIN Vault.

@@ -222,7 +222,7 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• New Complete Indian IPTV Playlist (1,268 Channels): Replaced old playlist cleanly with all 1,268 uploaded channels spanning News, Entertainment, Movies, Music, Sports, Kids, Religious, Business, Documentary, Legislative & Classic with official channel logos.",
+                "• IPTV Playlist Playback & Header Fix: Fixed HTTP 403 User-Agent & Referrer handling in LibVLC + instant native Android MediaPlayer fallback, Show All 1,268 channels by default, and added a 1-tap '📺 All Channels' view.",
                 "• Clean Video Player vs IPTV Quality Switcher: YouTube-style 1080p/720p/480p/360p resolution switcher appears strictly on Live IPTV streams (hidden on local phone videos).",
                 "• Live Auto-Sync Music Share: Mirrors Music Player automatically across connected phones over Wi-Fi/Hotspot & Bluetooth RFCOMM."
         };
@@ -1315,7 +1315,9 @@ public class MainActivity extends Activity {
                 navRow.addView(backCat);
 
                 TextView catTitle = new TextView(this);
-                catTitle.setText(categoryEmoji(iptvCategoryFilter) + " " + iptvCategoryFilter);
+                catTitle.setText("ALL_CHANNELS".equals(iptvCategoryFilter)
+                        ? ("📺 All Channels (" + iptvStore.getTotalChannelCount() + ")")
+                        : (categoryEmoji(iptvCategoryFilter) + " " + iptvCategoryFilter));
                 catTitle.setTextColor(UiHelper.TEXT_PRIMARY);
                 catTitle.setTextSize(15);
                 catTitle.setTypeface(null, Typeface.BOLD);
@@ -1334,17 +1336,20 @@ public class MainActivity extends Activity {
                 int favCount = iptvStore.getFavouriteUrls().size();
                 List<String> cats = new ArrayList<>();
                 cats.add("All");
+                cats.add("ALL_CHANNELS");
                 cats.add("★ Favourites");
                 for (IptvStore.CategorySummary cs : iptvStore.getCategorySummaries()) {
                     if (!cats.contains(cs.name)) cats.add(cs.name);
                 }
                 for (int i = 0; i < cats.size(); i++) {
                     final String cName = cats.get(i);
-                    final boolean isFavChip = i == 1;
+                    final boolean isFavChip = "★ Favourites".equals(cName);
+                    final boolean isAllChChip = "ALL_CHANNELS".equals(cName);
                     boolean selected = isFavChip ? iptvFavOnly : (!iptvFavOnly && cName.equalsIgnoreCase(iptvCategoryFilter));
                     String lbl = isFavChip
                             ? ("★ Favourites (" + favCount + ")")
-                            : (i == 0 ? "📂 Categories" : categoryEmoji(cName) + " " + cName);
+                            : (isAllChChip ? ("📺 All Channels (" + iptvStore.getTotalChannelCount() + ")")
+                            : ("All".equals(cName) ? "📂 Categories" : categoryEmoji(cName) + " " + cName));
                     TextView p = UiHelper.makePill(this, lbl, selected);
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);

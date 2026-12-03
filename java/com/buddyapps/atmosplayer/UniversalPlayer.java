@@ -118,8 +118,10 @@ public class UniversalPlayer {
             opts.add("--audio-time-stretch");
             opts.add("--no-stats");
             opts.add("--file-caching=600");
-            opts.add("--network-caching=1500");
+            opts.add("--network-caching=1800");
+            opts.add("--http-user-agent=" + IptvStore.DEFAULT_STREAM_UA);
             sharedLibVlc = new LibVLC(ctx.getApplicationContext(), opts);
+            sharedLibVlc.setUserAgent("Mozilla/5.0", IptvStore.DEFAULT_STREAM_UA);
         } catch (Throwable ignored) {
             sharedLibVlc = null;
         }
@@ -306,7 +308,12 @@ public class UniversalPlayer {
         cachedVideoH = 0;
         cachedDuration = 0;
 
-        boolean useVlc = isVlcAvailable(appCtx)
+        boolean preferSystemStream = isHttpStream(currentUriStr)
+                && ((streamUserAgent != null && !streamUserAgent.isEmpty()
+                        && !streamUserAgent.equals(IptvStore.DEFAULT_STREAM_UA))
+                    || (streamReferrer != null && !streamReferrer.isEmpty()));
+        boolean useVlc = !preferSystemStream
+                && isVlcAvailable(appCtx)
                 && (decoderMode == DECODER_SW || shouldStartWithVlc(currentUriStr));
         if (useVlc) {
             startVlc(currentUriStr);
@@ -335,7 +342,10 @@ public class UniversalPlayer {
         int pos = getCurrentPosition();
         // Keep seek position for VOD, jump to live head for HLS .m3u8 streams
         this.pendingResumeMs = (target.toLowerCase(Locale.US).contains(".m3u8")) ? 0 : pos;
-        if (isVlcAvailable(appCtx)) {
+        boolean preferSystem = (streamUserAgent != null && !streamUserAgent.isEmpty()
+                        && !streamUserAgent.equals(IptvStore.DEFAULT_STREAM_UA))
+                || (streamReferrer != null && !streamReferrer.isEmpty());
+        if (!preferSystem && isVlcAvailable(appCtx)) {
             startVlc(target);
         } else {
             startSystem(target);
@@ -567,7 +577,9 @@ public class UniversalPlayer {
                     // Detect silent AC3/DTS track or blank video codec on Android MediaPlayer & seamlessly switch to LibVLC
                     if (!fallbackTried && isVlcAvailable(appCtx)) {
                         try {
-                            if (!audioOnly && mp.getVideoWidth() <= 0 && !MediaRepository.isKnownAudioExtension(uriStr)) {
+                            if (!audioOnly && !isHttpStream(uriStr)
+                                    && mp.getVideoWidth() <= 0
+                                    && !MediaRepository.isKnownAudioExtension(uriStr)) {
                                 fallbackToVlc();
                                 return;
                             }
@@ -760,7 +772,7 @@ public class UniversalPlayer {
 
             if (keepWakeLock) acquireWakeLock();
             if (isHttpStream(uriStr)) {
-                mainHandler.postDelayed(vlcStallWatchdog, 14_000L);
+                mainHandler.postDelayed(vlcStallWatchdog, 7500L);
             }
             vlcMp.play();
         } catch (Throwable t) {
@@ -772,17 +784,18 @@ public class UniversalPlayer {
 
     private void handleStreamStageFailure(String msg) {
         if (released) return;
-        // Stage 2: retry once with FFmpeg SW decoder if HW+ failed
-        if (isHttpStream(currentUriStr) && !prepared && usingVlc && !vlcSwTried && decoderMode != DECODER_SW) {
-            vlcSwTried = true;
-            startVlc(currentUriStr);
-            return;
-        }
-        // Stage 3: retry with native Android MediaPlayer HTTP stack if LibVLC failed
+        // For IPTV HTTP/HTTPS streams, jump cleanly to Android MediaPlayer HTTP stack first
+        // (supports custom Referer/UA & redirects natively without a duplicate 7.5s wait)
         if (isHttpStream(currentUriStr) && !prepared && usingVlc && !sysHttpTried) {
             sysHttpTried = true;
             fallbackTried = true;
             startSystem(currentUriStr);
+            return;
+        }
+        // Retry with FFmpeg SW decoder if HW+ / system stack failed
+        if (isHttpStream(currentUriStr) && !prepared && !vlcSwTried && decoderMode != DECODER_SW) {
+            vlcSwTried = true;
+            startVlc(currentUriStr);
             return;
         }
         if (callbacks != null) {

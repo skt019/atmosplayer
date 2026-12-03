@@ -45,7 +45,7 @@ public class IptvStore {
 
     public static final String PRISM_API_MARKER = "prism-tv://iptv-org/hindi+bhojpuri";
     private static final String PREFS = "iplay_iptv_store";
-    private static final String KEY_SEEDED = "iptv_seeded_uploaded_1268_v5";
+    private static final String KEY_SEEDED = "iptv_seeded_uploaded_1268_v6";
     private static final String KEY_URLS = "iptv_source_urls";
     private static final String KEY_FAVS = "iptv_fav_urls";
     private static final String KEY_LAST_UPDATED_MS = "iptv_last_updated_ms";
@@ -95,15 +95,13 @@ public class IptvStore {
     private void ensureInitialSeed() {
         if (prefs.getBoolean(KEY_SEEDED, false)) return;
         // Replace any previous playlist completely with the user's uploaded 1,268-channel M3U playlist
+        // and show all channels by default so none are hidden unnecessarily.
         restoreDefaultIndiaSource();
-        if (!prefs.contains(KEY_WORKING_ONLY)) {
-            prefs.edit().putBoolean(KEY_WORKING_ONLY, true).apply();
-        }
-        prefs.edit().putBoolean(KEY_SEEDED, true).apply();
+        prefs.edit().putBoolean(KEY_WORKING_ONLY, false).putBoolean(KEY_SEEDED, true).apply();
     }
 
     public boolean isWorkingOnlyFilter() {
-        return prefs.getBoolean(KEY_WORKING_ONLY, true);
+        return prefs.getBoolean(KEY_WORKING_ONLY, false);
     }
 
     public void setWorkingOnlyFilter(boolean on) {
@@ -293,7 +291,7 @@ public class IptvStore {
             if (favOnly && !c.isFavourite) continue;
             if (workingOnly && c.verifiedLive == 0) continue;
             String normGroup = normalizeGroup(c.group);
-            if (!cat.isEmpty() && !"All".equalsIgnoreCase(cat)) {
+            if (!cat.isEmpty() && !"All".equalsIgnoreCase(cat) && !"ALL_CHANNELS".equalsIgnoreCase(cat)) {
                 if (!normGroup.equalsIgnoreCase(cat)) continue;
             }
             if (!q.isEmpty()) {
