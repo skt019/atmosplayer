@@ -47,9 +47,9 @@ browser. For silent auto-updates without repeat prompts, add the repository URL 
 | :--- | :--- |
 | **GitHub Releases** | ✅ Live (APK + Fastlane metadata) |
 | **Obtainium (direct link)** | ✅ Live via `obtainium.json` |
-| **IzzyOnDroid** | 🟡 Metadata ready (`fastlane/`), submission needs your GitLab account — see [`STORE_SUBMISSION.md`](STORE_SUBMISSION.md) |
+| **IzzyOnDroid** | 🟡 Request filed: [repodata#1025](https://codeberg.org/IzzyOnDroid/repodata/issues/1025) (pending review) |
 | **F-Droid (official)** | 🟡 Needs a Gradle build migration (F-Droid compiles from source; this repo builds with `build.sh`) |
-| **OpenAPK** | 🟡 Web form submission — see [`STORE_SUBMISSION.md`](STORE_SUBMISSION.md) |
+| **OpenAPK** | 🟡 Submitted via their form, pending review — see [`STORE_SUBMISSION.md`](STORE_SUBMISSION.md) |
 | **Google Play** | 🟡 Needs a Play Console account, signed AAB upload and review |
 
 ---
@@ -81,7 +81,7 @@ browser. For silent auto-updates without repeat prompts, add the repository URL 
 - **Background Music Playback (`MusicPlaybackService`):**
   - Keeps music playing seamlessly when exiting or minimizing the app (`Back`, `Home`, app switch, or screen off) via a `mediaPlayback` foreground service + `MediaSession` notification & lock-screen controls.
 - **Direct GitHub Auto-Update (`UpdateChecker` + `ApkFileProvider`):**
-  - Automatically checks GitHub Releases (`skt019/iPlay`) on startup (with **Auto Update Check ON/OFF** toggle & manual **Check for Updates Now** in Settings), displays a release popup with **Update Now** / **Not Now**, and downloads & installs the APK directly from GitHub.
+  - Automatically checks GitHub Releases (`skt019/iPlay`) on startup (with **Auto Update Check ON/OFF** toggle & manual **Check for Updates Now** in Settings), displays a release popup with **Download Update** / **Not Now**, and opens the official APK download page in your browser (no in-app installer, no `REQUEST_INSTALL_PACKAGES`).
 
 ---
 
