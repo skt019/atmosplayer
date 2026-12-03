@@ -45,7 +45,7 @@ public class IptvStore {
 
     public static final String PRISM_API_MARKER = "prism-tv://iptv-org/hindi+bhojpuri";
     private static final String PREFS = "iplay_iptv_store";
-    private static final String KEY_SEEDED = "iptv_seeded_uploaded_1268_v6";
+    private static final String KEY_SEEDED = "iptv_seeded_uploaded_v7";
     private static final String KEY_URLS = "iptv_source_urls";
     private static final String KEY_FAVS = "iptv_fav_urls";
     private static final String KEY_LAST_UPDATED_MS = "iptv_last_updated_ms";

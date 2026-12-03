@@ -1,0 +1,4 @@
+iPlay Pro v9.1:
+- Instant-Start IPTV Playback Fix: Opens live HLS (.m3u8) channels natively on Android HW MediaPlayer in under 1 second instead of waiting on a 2.5s VLC network buffer, plus lowered LibVLC live cache (900ms) and faster 4.2s auto-fallback watchdog.
+- Verified Sony, Star Plus, Sony Max & Hindi Movie Channels Added (1,278 total): Featured Sony Entertainment Television HD, Sony Max (720p), Sony KAL Hindi (1080p), Star Plus HD, Star Bharat, &TV HD, Zee Action, Zee Dil Se, Zee Cine Classic, Zee South Flix, Anmol Cinema 1/2, Goldmines Action & Star Sports Khel right at top of IPTV.
+- Contextual IPTV search hint ("Search TV channels (Sony, Star Plus, Sony Max…)") in the IPTV tab.

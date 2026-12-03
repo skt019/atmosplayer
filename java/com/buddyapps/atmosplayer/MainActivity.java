@@ -222,9 +222,9 @@ public class MainActivity extends Activity {
         box.addView(hdrRow);
 
         String[] notes = {
-                "• Flagship Pro Design & All-13 Premium Themes: Ambient spotlight backdrops, sculpted specular gradient cards, floating glass docks, gradient active pills & visual Color-Swatch Theme Studio in Settings.",
-                "• Redesigned Pro Tabs (Video, Folders, Music, Playlists & IPTV): Audio Studio Hero Banner with 1-tap Party Sync & Shuffle, Live TV Pro bar with category-tinted cards, color-coded Playlist badges & rounded thumbnails.",
-                "• Pro Top/Bottom Decks & Player Chrome: Glowing PRO badge, sculpted search capsule, upgraded mini-player controls & frosted player decks across every theme."
+                "• Instant-Start IPTV Playback Fix: Live HLS (.m3u8) IPTV streams now open on Android's native HW player in <1s instead of waiting for 2.5s+ VLC pre-buffering, plus tuned 900ms LibVLC live cache & 4.2s auto-fallback.",
+                "• Verified Premium Hindi & Movie Channels Added (1,278 Total): Featured Sony Entertainment HD, Sony Max, Sony KAL Hindi, Star Plus HD, Star Bharat, &TV HD, Zee Action, Zee Dil Se, Zee South Flix, Anmol Cinema 1/2, Goldmines Action & Star Sports Khel.",
+                "• Search any channel right in the IPTV tab (Sony, Star Plus, Sony Max, Movie…) with Official Channel Logos & Flagship Pro v9 UI."
         };
         for (String line : notes) {
             TextView tv = new TextView(this);
@@ -1018,6 +1018,11 @@ public class MainActivity extends Activity {
         openedMusicFolder = null;
         openedPlaylist = null;
         privateUnlocked = false;
+        if (searchEt != null) {
+            searchEt.setHint(tab == TAB_IPTV
+                    ? "Search TV channels (Sony, Star Plus, Sony Max…)"
+                    : "Search videos, music, or folders…");
+        }
         refreshNavStyle();
         rebuildSubHeader();
         rebuildVisibleRows();

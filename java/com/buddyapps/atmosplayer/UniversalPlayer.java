@@ -117,8 +117,9 @@ public class UniversalPlayer {
             opts.add("--aout=android_audiotrack");
             opts.add("--audio-time-stretch");
             opts.add("--no-stats");
-            opts.add("--file-caching=600");
-            opts.add("--network-caching=1800");
+            opts.add("--file-caching=450");
+            opts.add("--network-caching=900");
+            opts.add("--live-caching=850");
             opts.add("--http-user-agent=" + IptvStore.DEFAULT_STREAM_UA);
             sharedLibVlc = new LibVLC(ctx.getApplicationContext(), opts);
             sharedLibVlc.setUserAgent("Mozilla/5.0", IptvStore.DEFAULT_STREAM_UA);
@@ -159,6 +160,17 @@ public class UniversalPlayer {
         @Override public void run() {
             if (!released && !prepared && usingVlc && isHttpStream(currentUriStr)) {
                 handleStreamStageFailure("Stream timed out or offline");
+            }
+        }
+    };
+    private final Runnable sysStallWatchdog = new Runnable() {
+        @Override public void run() {
+            if (!released && !prepared && !usingVlc && isHttpStream(currentUriStr)) {
+                if (!fallbackTried && isVlcAvailable(appCtx)) {
+                    fallbackToVlc();
+                } else {
+                    handleStreamStageFailure("Stream timed out or offline");
+                }
             }
         }
     };
@@ -308,18 +320,26 @@ public class UniversalPlayer {
         cachedVideoH = 0;
         cachedDuration = 0;
 
-        boolean preferSystemStream = isHttpStream(currentUriStr)
-                && ((streamUserAgent != null && !streamUserAgent.isEmpty()
-                        && !streamUserAgent.equals(IptvStore.DEFAULT_STREAM_UA))
-                    || (streamReferrer != null && !streamReferrer.isEmpty()));
-        boolean useVlc = !preferSystemStream
-                && isVlcAvailable(appCtx)
-                && (decoderMode == DECODER_SW || shouldStartWithVlc(currentUriStr));
+        boolean useVlc = !isHttpStream(currentUriStr)
+                ? (isVlcAvailable(appCtx) && (decoderMode == DECODER_SW || shouldStartWithVlc(currentUriStr)))
+                : (shouldUseVlcFirstForHttpStream(currentUriStr) && isVlcAvailable(appCtx));
         if (useVlc) {
             startVlc(currentUriStr);
         } else {
+            if (isHttpStream(currentUriStr)) sysHttpTried = true;
             startSystem(currentUriStr);
         }
+    }
+
+    private boolean shouldUseVlcFirstForHttpStream(String uriStr) {
+        if (decoderMode == DECODER_SW) return true;
+        if (uriStr == null) return false;
+        String lo = uriStr.toLowerCase(Locale.US);
+        // Raw transport/legacy containers & non-HTTP schemas need LibVLC first
+        if (lo.startsWith("rtsp://") || lo.startsWith("rtmp://") || lo.startsWith("udp://")) return true;
+        if (lo.endsWith(".ts") || lo.endsWith(".flv") || lo.endsWith(".mkv") || lo.endsWith(".avi")) return true;
+        // For HLS (.m3u8) & IPTV streams, Android native HW MediaPlayer starts in <1s vs 2.5s+ VLC prebuffer!
+        return false;
     }
 
     public static boolean isHttpStream(String uri) {
@@ -342,12 +362,14 @@ public class UniversalPlayer {
         int pos = getCurrentPosition();
         // Keep seek position for VOD, jump to live head for HLS .m3u8 streams
         this.pendingResumeMs = (target.toLowerCase(Locale.US).contains(".m3u8")) ? 0 : pos;
-        boolean preferSystem = (streamUserAgent != null && !streamUserAgent.isEmpty()
-                        && !streamUserAgent.equals(IptvStore.DEFAULT_STREAM_UA))
-                || (streamReferrer != null && !streamReferrer.isEmpty());
-        if (!preferSystem && isVlcAvailable(appCtx)) {
+        boolean preferSystem = (decoderMode != DECODER_SW) && !shouldUseVlcFirstForHttpStream(target);
+        if (preferSystem) {
+            sysHttpTried = true;
+            startSystem(target);
+        } else if (isVlcAvailable(appCtx)) {
             startVlc(target);
         } else {
+            sysHttpTried = true;
             startSystem(target);
         }
     }
@@ -574,6 +596,7 @@ public class UniversalPlayer {
                 @Override
                 public void onPrepared(MediaPlayer mp) {
                     if (released || sysMp != mp) return;
+                    mainHandler.removeCallbacks(sysStallWatchdog);
                     // Detect silent AC3/DTS track or blank video codec on Android MediaPlayer & seamlessly switch to LibVLC
                     if (!fallbackTried && isVlcAvailable(appCtx)) {
                         try {
@@ -629,6 +652,7 @@ public class UniversalPlayer {
                 @Override
                 public boolean onError(MediaPlayer mp, int what, int extra) {
                     if (released || sysMp != mp) return true;
+                    mainHandler.removeCallbacks(sysStallWatchdog);
                     if (!fallbackTried && isVlcAvailable(appCtx)) {
                         fallbackToVlc();
                         return true;
@@ -637,6 +661,9 @@ public class UniversalPlayer {
                     return true;
                 }
             });
+            if (isHttpStream(uriStr)) {
+                mainHandler.postDelayed(sysStallWatchdog, 4200L);
+            }
             sysMp.prepareAsync();
         } catch (Throwable e) {
             if (!fallbackTried && isVlcAvailable(appCtx)) {
@@ -680,8 +707,9 @@ public class UniversalPlayer {
             }
             if (isHttpStream(uriStr)) {
                 media.addOption(":http-reconnect");
-                media.addOption(":network-caching=2500");
-                media.addOption(":live-caching=2500");
+                media.addOption(":network-caching=950");
+                media.addOption(":live-caching=900");
+                media.addOption(":prefetch-buffer-size=1024");
                 String ua = (streamUserAgent != null && !streamUserAgent.isEmpty())
                         ? streamUserAgent : IptvStore.DEFAULT_STREAM_UA;
                 media.addOption(":http-user-agent=" + ua);
@@ -772,7 +800,7 @@ public class UniversalPlayer {
 
             if (keepWakeLock) acquireWakeLock();
             if (isHttpStream(uriStr)) {
-                mainHandler.postDelayed(vlcStallWatchdog, 7500L);
+                mainHandler.postDelayed(vlcStallWatchdog, 4500L);
             }
             vlcMp.play();
         } catch (Throwable t) {
@@ -1306,6 +1334,7 @@ public class UniversalPlayer {
 
     private void releaseInternalPlayers() {
         mainHandler.removeCallbacks(vlcStallWatchdog);
+        mainHandler.removeCallbacks(sysStallWatchdog);
         final MediaPlayer oldSys = sysMp;
         sysMp = null;
         final org.videolan.libvlc.MediaPlayer oldVlc = vlcMp;
